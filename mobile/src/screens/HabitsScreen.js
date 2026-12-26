@@ -1,16 +1,19 @@
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, StatusBar, Animated, Vibration, Modal, TextInput, Alert, Dimensions, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, StatusBar, Animated, Vibration, Modal, TextInput, Alert, Dimensions, RefreshControl, KeyboardAvoidingView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
 import { auth } from '../firebase';
 import { calculateXPProgress } from '../utils/gamification';
 import { awardXP } from '../utils/xpManager';
 import XPFlyAnimation from '../components/XPFlyAnimation';
+import { AnimatedProgressBar, FadeInView } from '../components/Motion';
 import * as Haptics from 'expo-haptics';
 
 import React, { useEffect, useRef, useState } from 'react';
 
 export default function HabitsScreen() {
+  const navigation = useNavigation();
   const userId = auth.currentUser ? auth.currentUser.uid : 'guest';
   const [hydration, setHydration] = useFirestoreData('hydration', { water: 0, target: 2000 });
   const [gamification, setGamification] = useFirestoreData('gamification', { level: 1, xp: 0 });
@@ -129,7 +132,7 @@ export default function HabitsScreen() {
       useNativeDriver: true
     }).start();
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = new Date().toLocaleDateString('en-CA');
     setHabits(habits.map(h => {
       if (h.id === habitId) {
         const dateList = Array.isArray(h.completionDates) ? h.completionDates : (h.logs || []);
@@ -153,7 +156,7 @@ export default function HabitsScreen() {
           currentStreak = 1;
           const prev = new Date();
           prev.setDate(prev.getDate() - 1);
-          while (dateSet.has(prev.toISOString().split('T')[0])) {
+          while (dateSet.has(prev.toLocaleDateString('en-CA'))) {
             currentStreak += 1;
             prev.setDate(prev.getDate() - 1);
           }
@@ -176,7 +179,7 @@ export default function HabitsScreen() {
   const displayTarget = hydration.target || 2000;
   const progress = Math.min((hydration.water / displayTarget) * 100, 100);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = new Date().toLocaleDateString('en-CA');
   const allCompleted = habits.length > 0 && habits.every(h => (h.completionDates || h.logs || []).includes(todayStr));
   const shimmerAnim = useRef(new Animated.Value(-150)).current;
 
@@ -222,29 +225,26 @@ export default function HabitsScreen() {
         >
         
         {/* Daily Habits Progress Bar */}
-        {habits.length > 0 && (
+        {habits.length > 0 && (() => {
+          const todayKey = new Date().toLocaleDateString('en-CA');
+          const doneToday = habits.filter(h => (h.completionDates || h.logs || []).includes(todayKey)).length;
+          return (
           <View style={styles.habitsProgressContainer}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <Text style={styles.progressLabel}>HABITS PROGRESS TODAY</Text>
               <Text style={styles.progressValueText}>
-                {habits.filter(h => h.logs && h.logs.includes(new Date().toISOString().split('T')[0])).length} of {habits.length} done
+                {doneToday} of {habits.length} done
               </Text>
             </View>
-            <View style={styles.progressBarBg}>
-              <View 
-                style={[
-                  styles.progressBarFill, 
-                  { 
-                    width: `${Math.min(
-                      (habits.filter(h => h.logs && h.logs.includes(new Date().toISOString().split('T')[0])).length / habits.length) * 100, 
-                      100
-                    )}%` 
-                  }
-                ]} 
-              />
-            </View>
+            <AnimatedProgressBar
+              progress={(doneToday / habits.length) * 100}
+              height={6}
+              trackColor="rgba(255,255,255,0.06)"
+              fillColor="#7C9B7A"
+            />
           </View>
-        )}
+          );
+        })()}
 
         {/* Hydration Widget */}
         <TouchableOpacity style={styles.hydrationCard} onPress={addWater} activeOpacity={0.9}>
@@ -256,8 +256,13 @@ export default function HabitsScreen() {
           <Text style={{ fontFamily: 'PlusJakartaSans_500Medium', color: '#5A6070', fontSize: 11, marginTop: 8 }}>Tap card to quick log +250ml</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.addWaterBtn} onPress={addWater}>
-          <Text style={styles.addWaterText}>HYDRATION    + 250ml</Text>
+        <TouchableOpacity
+          style={styles.addWaterBtn}
+          onPress={() => navigation.navigate('HydrationWorkspace')}
+          accessibilityRole="button"
+          accessibilityLabel="Open Water Log"
+        >
+          <Text style={styles.addWaterText}>OPEN WATER LOG</Text>
           <Ionicons name="caret-forward" size={12} color="#5A6070" />
         </TouchableOpacity>
 
@@ -277,8 +282,8 @@ export default function HabitsScreen() {
             </View>
           ) : (
             habits.map(h => {
-              const today = new Date().toISOString().split('T')[0];
-              const isCompleted = h.logs && h.logs.includes(today);
+              const today = new Date().toLocaleDateString('en-CA');
+              const isCompleted = (h.completionDates || h.logs || []).includes(today);
               if (!scaleAnims[h.id]) {
                 scaleAnims[h.id] = new Animated.Value(1);
               }
@@ -319,7 +324,7 @@ export default function HabitsScreen() {
                       <Ionicons 
                         name={(h.fire || 0) === 0 ? "flame-outline" : "flame"} 
                         size={12} 
-                        color={(h.fire || 0) === 0 ? "#5A6070" : "#FF8C00"} 
+                        color={(h.fire || 0) === 0 ? "#5A6070" : "#C2A878"} 
                         style={{ marginRight: 4 }} 
                       />
                       <Text style={[styles.fireCount, (h.fire || 0) === 0 ? styles.fireCountInactive : styles.fireCountActive]}>
@@ -342,7 +347,10 @@ export default function HabitsScreen() {
         animationType="fade"
         onRequestClose={() => setShowAddHabit(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>New Daily Habit</Text>
             <TextInput
@@ -393,7 +401,7 @@ export default function HabitsScreen() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
       {/* XP Fly-Up Animation */}
       <XPFlyAnimation ref={xpFlyRef} />
@@ -406,7 +414,6 @@ const styles = StyleSheet.create({
   container: { 
     flex: 1, 
     backgroundColor: '#0F1115',
-    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0
   },
   header: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 8, position: 'relative', overflow: 'hidden' },
   headerTitle: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 28, color: '#F3F1EC' },
@@ -415,7 +422,7 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     width: 80,
-    backgroundColor: 'rgba(186, 117, 23, 0.22)',
+    backgroundColor: 'rgba(194, 168, 120, 0.22)',
     transform: [{ skewX: '-25deg' }],
   },
   
@@ -482,7 +489,7 @@ const styles = StyleSheet.create({
   fireBadgeActive: { backgroundColor: 'rgba(255, 140, 0, 0.1)' },
   fireBadgeInactive: { backgroundColor: 'rgba(90, 96, 112, 0.1)' },
   fireCount: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
-  fireCountActive: { color: '#FF8C00' },
+  fireCountActive: { color: '#C2A878' },
   fireCountInactive: { color: '#5A6070' },
   
   habitsProgressContainer: {

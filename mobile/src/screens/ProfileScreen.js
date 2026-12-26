@@ -271,7 +271,7 @@ export default function ProfileScreen() {
 
   // Badge unlock checks
   const completedTasksCount = tasks.filter(t => t.completed).length;
-  const chaiCount = hydrationLogs.filter(log => log.name === 'Cutting Chai').length;
+  const chaiCount = hydrationLogs.filter(log => (log.name || '').toLowerCase() === 'cutting chai').length;
 
   const isHydrationHero = hydration.water >= hydration.target;
   const isFocusBeast = pomodoroStats.roundsToday >= 2;
@@ -308,13 +308,12 @@ export default function ProfileScreen() {
         
         let cellColor = '#1D2430'; // Empty
         if (dayCompletedCount >= 3) cellColor = '#7C9B7A'; // High
-        else if (dayCompletedCount >= 1) cellColor = 'rgba(186, 117, 23, 0.4)'; // Low/Mid
+        else if (dayCompletedCount >= 1) cellColor = 'rgba(194, 168, 120, 0.4)'; // Low/Mid
 
         rowCells.push(
           <View 
             key={`${row}-${col}`} 
             style={[styles.heatmapCell, { backgroundColor: cellColor }]} 
-            title={dateStr}
           />
         );
       }
@@ -328,7 +327,7 @@ export default function ProfileScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
       <ScrollView contentContainerStyle={{ padding: 24, paddingBottom: 60 }}>
         
         {/* College Smart ID Card */}
@@ -415,7 +414,7 @@ export default function ProfileScreen() {
                           />
                         ) : (
                           <>
-                            <Ionicons name="person" size={36} color="rgba(186, 117, 23, 0.4)" />
+                            <Ionicons name="person" size={36} color="rgba(194, 168, 120, 0.4)" />
                             <View style={styles.photoOverlay}>
                               <Ionicons name="camera-outline" size={12} color="#C2A878" />
                             </View>
@@ -538,7 +537,7 @@ export default function ProfileScreen() {
         {/* Stats Row */}
         <View style={styles.statsContainer}>
           <View style={styles.statCard}>
-            <Text style={styles.statVal}>{(pomodoroStats.roundsToday || 0) * 0.4}</Text>
+            <Text style={styles.statVal}>{((pomodoroStats.roundsToday || 0) * 25 / 60).toFixed(1)}</Text>
             <Text style={styles.statLabel}>Focus Hours</Text>
           </View>
           <View style={styles.statCard}>
@@ -604,7 +603,7 @@ export default function ProfileScreen() {
             <View style={styles.heatmapLegend}>
               <Text style={styles.legendText}>Missed</Text>
               <View style={[styles.legendBox, { backgroundColor: '#1D2430' }]} />
-              <View style={[styles.legendBox, { backgroundColor: 'rgba(186, 117, 23, 0.4)' }]} />
+              <View style={[styles.legendBox, { backgroundColor: 'rgba(194, 168, 120, 0.4)' }]} />
               <View style={[styles.legendBox, { backgroundColor: '#7C9B7A' }]} />
               <Text style={styles.legendText}>Productive</Text>
             </View>
@@ -645,7 +644,29 @@ export default function ProfileScreen() {
         </TouchableOpacity>
 
         {/* Sign Out Button */}
-        <TouchableOpacity style={styles.logoutBtn} onPress={() => auth.signOut()}>
+        <TouchableOpacity
+          style={styles.logoutBtn}
+          onPress={() => {
+            Alert.alert(
+              'Sign Out',
+              'Are you sure you want to sign out of your Planrova workspace?',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Sign Out',
+                  style: 'destructive',
+                  onPress: async () => {
+                    try {
+                      await auth.signOut();
+                    } catch (e) {
+                      Alert.alert('Sign Out Error', e?.message || 'Could not sign out right now.');
+                    }
+                  }
+                }
+              ]
+            );
+          }}
+        >
           <Ionicons name="log-out-outline" size={18} color="#C47070" style={{ marginRight: 8 }} />
           <Text style={styles.logoutText}>Sign Out Student Workspace</Text>
         </TouchableOpacity>
@@ -682,8 +703,7 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
     borderRadius: 60,
-    backgroundColor: 'rgba(186, 117, 23, 0.08)',
-    filter: 'blur(20px)'
+    backgroundColor: 'rgba(194, 168, 120, 0.08)'
   },
   idCardHeader: {
     flexDirection: 'row',
@@ -703,10 +723,10 @@ const styles = StyleSheet.create({
   chipLayout: {
     width: 28,
     height: 20,
-    backgroundColor: 'rgba(186, 117, 23, 0.25)',
+    backgroundColor: 'rgba(194, 168, 120, 0.25)',
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.4)'
+    borderColor: 'rgba(194, 168, 120, 0.4)'
   },
   idCardBody: {
     flexDirection: 'row'
@@ -744,7 +764,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 8,
-    backgroundColor: 'rgba(186, 117, 23, 0.08)',
+    backgroundColor: 'rgba(194, 168, 120, 0.08)',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6
@@ -1023,23 +1043,6 @@ const styles = StyleSheet.create({
     fontSize: 13
   },
 
-  logoutBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(196, 112, 112, 0.2)',
-    backgroundColor: 'rgba(196, 112, 112, 0.05)',
-    borderRadius: 12,
-    marginTop: 16,
-    width: '100%'
-  },
-  logoutText: {
-    color: '#C47070',
-    fontFamily: 'PlusJakartaSans_700Bold',
-    fontSize: 13
-  },
   // Custom smart id card upgrades
   customizationRow: {
     flexDirection: 'row',
@@ -1166,12 +1169,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(186, 117, 23, 0.08)',
+    backgroundColor: 'rgba(194, 168, 120, 0.08)',
     paddingVertical: 14,
     borderRadius: 12,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.2)',
+    borderColor: 'rgba(194, 168, 120, 0.2)',
   },
   updateText: {
     fontFamily: 'PlusJakartaSans_700Bold',

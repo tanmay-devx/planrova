@@ -431,7 +431,7 @@ export default function HydrationScreen() {
   const streakDays = calculateStreak();
 
   const calculateAvg = () => {
-    if (!logs || logs.length === 0) return 1800;
+    if (!logs || logs.length === 0) return 0;
     const dailyTotals = {};
     logs.forEach(log => {
       const dateStr = new Date(log.timestamp).toDateString();
@@ -646,7 +646,7 @@ export default function HydrationScreen() {
             ) : (
               <View>
                 <Text style={styles.challengeModeTitle}>60s hydration blitz</Text>
-                <Text style={styles.challengeModeSubText}>Drink a full glass in 60 seconds — earn +20 XP bonus</Text>
+                <Text style={styles.challengeModeSubText}>Drink a full glass in 60 seconds — earn +20 XP total (+15 bonus)</Text>
                 <TouchableOpacity style={styles.challengeStartBtn} onPress={startChallenge}>
                   <Text style={styles.challengeStartBtnText}>Start challenge</Text>
                 </TouchableOpacity>
@@ -665,7 +665,7 @@ export default function HydrationScreen() {
               <Switch 
                 value={isIndianSummer} 
                 onValueChange={setIsIndianSummer}
-                trackColor={{ false: '#171B22', true: 'rgba(186, 117, 23, 0.4)' }}
+                trackColor={{ false: '#171B22', true: 'rgba(194, 168, 120, 0.4)' }}
                 thumbColor={isIndianSummer ? '#C2A878' : '#8B92A0'}
               />
             </View>
@@ -678,7 +678,7 @@ export default function HydrationScreen() {
               <Switch 
                 value={alertsEnabled} 
                 onValueChange={handleAlertsToggle}
-                trackColor={{ false: '#171B22', true: 'rgba(186, 117, 23, 0.4)' }}
+                trackColor={{ false: '#171B22', true: 'rgba(194, 168, 120, 0.4)' }}
                 thumbColor={alertsEnabled ? '#C2A878' : '#8B92A0'}
               />
             </View>
@@ -1052,9 +1052,9 @@ const styles = StyleSheet.create({
     fontSize: 11
   },
   challengeCard: {
-    backgroundColor: 'rgba(186, 117, 23, 0.06)',
+    backgroundColor: 'rgba(194, 168, 120, 0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.15)',
+    borderColor: 'rgba(194, 168, 120, 0.15)',
     borderRadius: 16,
     padding: 16,
     marginBottom: 24
@@ -1200,9 +1200,9 @@ const styles = StyleSheet.create({
     marginTop: -12
   },
   resetBtn: {
-    backgroundColor: 'rgba(186, 117, 23, 0.1)',
+    backgroundColor: 'rgba(194, 168, 120, 0.1)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.2)',
+    borderColor: 'rgba(194, 168, 120, 0.2)',
     paddingVertical: 12,
     borderRadius: 12,
     alignItems: 'center',

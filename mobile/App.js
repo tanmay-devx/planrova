@@ -3,11 +3,18 @@ import {
   StyleSheet,
   View,
   StatusBar,
-  ActivityIndicator,
+  Image,
   Animated,
   Easing
 } from 'react-native';
-import { useFonts, PlusJakartaSans_400Regular, PlusJakartaSans_500Medium, PlusJakartaSans_600SemiBold, PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans';
+import {
+  useFonts,
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold
+} from '@expo-google-fonts/plus-jakarta-sans';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
@@ -19,24 +26,19 @@ import RootNavigator from './src/navigation/RootNavigator';
 import { navigationRef } from './src/navigation/navigationRef';
 import AuthScreen from './src/screens/AuthScreen';
 import OnboardingScreen from './src/screens/OnboardingScreen';
-import UnlockingOverlay from './src/components/UnlockingOverlay';
+import ToastHost from './src/components/ToastHost';
+import { COLORS } from './src/theme';
 
 const CustomTheme = {
   ...DefaultTheme,
   colors: {
     ...DefaultTheme.colors,
-    background: '#0F1115'
+    background: COLORS.bg
   }
 };
 
-const UNLOCK_STATUS_MESSAGES = [
-  "Arranging your study table...",
-  "Putting the Cutting Chai on boil...",
-  "Loading the pomodoro gears...",
-  "Pre-heating the Maggi pan...",
-  "Syncing xerox and lecture notes...",
-  "Setting quiet hours for lectures..."
-];
+export const getOnboardedFlagKey = (uid) => `planrova_${uid}_onboarded`;
+export const getProfileCacheKey = (uid) => `planrova_${uid}_user_profile`;
 
 export default function App() {
   const [fontsLoaded] = useFonts({
@@ -48,189 +50,195 @@ export default function App() {
 
   const [user, setUser] = useState(null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
-  const [showMainApp, setShowMainApp] = useState(false);
   const [onboardingRequired, setOnboardingRequired] = useState(false);
-  const [onboardingLoading, setOnboardingLoading] = useState(false);
 
-  // Unlocking sequence animation states
-  const [isUnlocking, setIsUnlocking] = useState(false);
-  const [unlockMessage, setUnlockMessage] = useState(UNLOCK_STATUS_MESSAGES[0]);
-  const pulseScale = useRef(new Animated.Value(1)).current;
-  const progressAnim = useRef(new Animated.Value(0)).current;
   const mainAppEntranceAnim = useRef(new Animated.Value(0)).current;
+  const hasAnimatedEntranceRef = useRef(false);
 
-  // Listen to Auth State
+  // Listen to Auth State — instant AsyncStorage-first check so returning users go straight to Home
   useEffect(() => {
+    let active = true;
+
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser);
-      if (currentUser) {
-        setOnboardingLoading(true);
-        try {
-          const profileDoc = await getDoc(doc(db, 'users', currentUser.uid, 'appData', 'user_profile'));
-          if (profileDoc.exists()) {
-            const val = profileDoc.data()?.value;
-            const parsed = val ? JSON.parse(val) : null;
-            setOnboardingRequired(!parsed || !parsed.onboarded);
-          } else {
-            setOnboardingRequired(true);
-          }
-        } catch (e) {
-          // If Firestore remote query is blocked (e.g. unpublished cloud rules or offline), fall back to local cache
-          try {
-            const cachedProfile = await AsyncStorage.getItem(`planrova_${currentUser.uid}_user_profile`);
-            if (cachedProfile) {
-              const parsed = JSON.parse(cachedProfile);
-              setOnboardingRequired(!parsed || !parsed.onboarded);
-            } else {
-              setOnboardingRequired(false);
-            }
-          } catch {
-            setOnboardingRequired(false);
-          }
-          if (e?.code !== 'permission-denied') {
-            console.warn('Profile check fallback:', e);
-          }
-        } finally {
-          setOnboardingLoading(false);
-        }
-        setShowMainApp(true);
-      } else {
-        setShowMainApp(false);
+      if (!active) return;
+
+      if (!currentUser) {
+        hasAnimatedEntranceRef.current = false;
+        setUser(null);
         setOnboardingRequired(false);
+        setIsAuthLoading(false);
+        return;
       }
-      setIsAuthLoading(false);
+
+      setUser(currentUser);
+      const uid = currentUser.uid;
+      let resolvedLocally = false;
+
+      // 1. Zero-latency local check first (never block launch on network)
+      try {
+        const [onboardedFlag, cachedProfile] = await Promise.all([
+          AsyncStorage.getItem(getOnboardedFlagKey(uid)),
+          AsyncStorage.getItem(getProfileCacheKey(uid))
+        ]);
+
+        if (onboardedFlag === 'true') {
+          setOnboardingRequired(false);
+          resolvedLocally = true;
+        } else if (cachedProfile) {
+          const parsed = JSON.parse(cachedProfile);
+          if (parsed && (parsed.onboarded || parsed.name)) {
+            setOnboardingRequired(false);
+            AsyncStorage.setItem(getOnboardedFlagKey(uid), 'true').catch(() => {});
+            resolvedLocally = true;
+          }
+        }
+      } catch {
+        // continue to remote check
+      }
+
+      // If returning user is already verified locally, open Home IMMEDIATELY
+      if (resolvedLocally) {
+        setIsAuthLoading(false);
+      }
+
+      // 2. Refresh profile silently from Firestore in background (or resolve first-time user)
+      try {
+        const profileDoc = await getDoc(doc(db, 'users', uid, 'appData', 'user_profile'));
+        if (!active) return;
+
+        if (profileDoc.exists()) {
+          const raw = profileDoc.data()?.value;
+          const parsed = raw ? JSON.parse(raw) : null;
+          if (parsed) {
+            AsyncStorage.setItem(getProfileCacheKey(uid), JSON.stringify(parsed)).catch(() => {});
+          }
+          const isDone = Boolean(parsed && (parsed.onboarded || parsed.name));
+          if (isDone) {
+            AsyncStorage.setItem(getOnboardedFlagKey(uid), 'true').catch(() => {});
+          }
+          // Never yank a locally-confirmed returning user backwards into onboarding
+          if (!resolvedLocally) {
+            setOnboardingRequired(!isDone);
+          }
+        } else if (!resolvedLocally) {
+          setOnboardingRequired(true);
+        }
+      } catch (e) {
+        if (!resolvedLocally) {
+          // Offline or permission error on first check: fail open to Home so users aren't trapped
+          setOnboardingRequired(false);
+        }
+        if (e?.code !== 'permission-denied') {
+          console.warn('Background profile check fallback:', e);
+        }
+      } finally {
+        if (active) setIsAuthLoading(false);
+      }
     });
 
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   // Notifications listener
   useEffect(() => {
     const sub = Notifications.addNotificationResponseReceivedListener(async (response) => {
       const data = response?.notification?.request?.content?.data;
-      if (data && data.screen) {
-        if (navigationRef.isReady()) {
-          navigationRef.navigate(data.screen, data.params || {});
-        }
+      if (data && data.screen && navigationRef.isReady()) {
+        navigationRef.navigate(data.screen, data.params || {});
       }
     });
 
     return () => sub.remove();
   }, []);
 
-  // Pulse animation during unlock
+  // Crisp single fade-in once when entering the main app
   useEffect(() => {
-    if (isUnlocking) {
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseScale, {
-            toValue: 1.15,
-            duration: 700,
-            easing: Easing.inOut(Easing.quad),
-            useNativeDriver: true
-          }),
-          Animated.timing(pulseScale, {
-            toValue: 1.0,
-            duration: 700,
-            easing: Easing.inOut(Easing.quad),
-            useNativeDriver: true
-          })
-        ])
-      ).start();
-    } else {
-      pulseScale.setValue(1);
-    }
-  }, [isUnlocking]);
-
-  const triggerUnlock = (authedUser) => {
-    setIsUnlocking(true);
-    progressAnim.setValue(0);
-    const randMsg = UNLOCK_STATUS_MESSAGES[Math.floor(Math.random() * UNLOCK_STATUS_MESSAGES.length)];
-    setUnlockMessage(randMsg);
-
-    Animated.timing(progressAnim, {
-      toValue: 1,
-      duration: 1200,
-      easing: Easing.out(Easing.quad),
-      useNativeDriver: false
-    }).start(() => {
-      setIsUnlocking(false);
-      setUser(authedUser);
-      setShowMainApp(true);
-    });
-  };
-
-  // Main App Entrance Animation
-  useEffect(() => {
-    if (showMainApp) {
+    if (user && !onboardingRequired && !isAuthLoading && fontsLoaded && !hasAnimatedEntranceRef.current) {
+      hasAnimatedEntranceRef.current = true;
       mainAppEntranceAnim.setValue(0);
       Animated.timing(mainAppEntranceAnim, {
         toValue: 1,
-        duration: 600,
+        duration: 240,
         easing: Easing.out(Easing.quad),
         useNativeDriver: true
       }).start();
     }
-  }, [showMainApp]);
+  }, [user, onboardingRequired, isAuthLoading, fontsLoaded]);
 
-  // Loading Screen
-  if (!fontsLoaded || isAuthLoading || (user && showMainApp && onboardingLoading)) {
+  // Branded minimal splash transition (matches native splash-icon background — zero jarring flash)
+  if (!fontsLoaded || isAuthLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator color="#C2A878" size="large" />
+      <View style={styles.splashContainer}>
+        <StatusBar barStyle="light-content" backgroundColor={COLORS.bg} />
+        <Image source={require('./assets/icon.png')} style={styles.splashLogo} />
       </View>
     );
   }
 
-  // Unlocking Animation Overlay
-  if (isUnlocking) {
+  // Auth Screen
+  if (!user) {
     return (
-      <UnlockingOverlay
-        progressAnim={progressAnim}
-        pulseScale={pulseScale}
-        unlockMessage={unlockMessage}
-      />
+      <SafeAreaProvider>
+        <AuthScreen onAuthSuccess={(authedUser) => setUser(authedUser)} />
+        <ToastHost />
+      </SafeAreaProvider>
     );
   }
 
-  // Auth Screen
-  if (!showMainApp || !user) {
-    return <AuthScreen onAuthSuccess={triggerUnlock} />;
-  }
-
-  // Onboarding Screen
+  // One-time Onboarding Screen (only for brand-new users)
   if (onboardingRequired) {
     return (
-      <OnboardingScreen
-        user={user}
-        onComplete={() => setOnboardingRequired(false)}
-      />
+      <SafeAreaProvider>
+        <OnboardingScreen
+          user={user}
+          onComplete={async () => {
+            try {
+              await AsyncStorage.setItem(getOnboardedFlagKey(user.uid), 'true');
+            } catch {
+              // ignore
+            }
+            setOnboardingRequired(false);
+          }}
+        />
+        <ToastHost />
+      </SafeAreaProvider>
     );
   }
 
-  // Main App Navigation
+  // Main App Navigation — straight to Home
   return (
-    <View style={styles.appContainer}>
-      <Animated.View style={[styles.appWrapper, { opacity: mainAppEntranceAnim }]}>
-        <NavigationContainer ref={navigationRef} theme={CustomTheme}>
-          <StatusBar barStyle="light-content" backgroundColor="#0F1115" />
-          <RootNavigator />
-        </NavigationContainer>
-      </Animated.View>
-    </View>
+    <SafeAreaProvider>
+      <View style={styles.appContainer}>
+        <Animated.View style={[styles.appWrapper, { opacity: mainAppEntranceAnim }]}>
+          <NavigationContainer ref={navigationRef} theme={CustomTheme}>
+            <StatusBar barStyle="light-content" backgroundColor={COLORS.bg} />
+            <RootNavigator />
+          </NavigationContainer>
+        </Animated.View>
+        <ToastHost />
+      </View>
+    </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  loadingContainer: {
+  splashContainer: {
     flex: 1,
-    backgroundColor: '#0F1115',
+    backgroundColor: COLORS.bg,
     justifyContent: 'center',
     alignItems: 'center'
   },
+  splashLogo: {
+    width: 76,
+    height: 76,
+    borderRadius: 20
+  },
   appContainer: {
     flex: 1,
-    backgroundColor: '#0F1115'
+    backgroundColor: COLORS.bg
   },
   appWrapper: {
     flex: 1

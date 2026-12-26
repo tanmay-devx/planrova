@@ -8,8 +8,11 @@ import {
   TextInput, 
   Vibration,
   ScrollView,
-  Platform 
+  Platform,
+  KeyboardAvoidingView,
+  Pressable
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 
@@ -29,6 +32,7 @@ export default function QuickCaptureModal({
   onSave, 
   initialText = '' 
 }) {
+  const insets = useSafeAreaInsets();
   const [inputText, setInputText] = useState(initialText);
   const [overrideType, setOverrideType] = useState(null);
   const [detectedType, setDetectedType] = useState('task');
@@ -115,6 +119,19 @@ export default function QuickCaptureModal({
 
   const effectiveType = overrideType || detectedType;
 
+  const PREVIEW_LABELS = {
+    task: 'Add task to weekly planner',
+    expense: previewDetails.startsWith('Log ₹') ? previewDetails : 'Log as expense',
+    reminder: 'Save reminder task',
+    habit: 'Create daily tracking habit',
+    note: 'Save to knowledge notes',
+    calendar_event: 'Add event task to schedule',
+    brain_dump: 'Save to Brain Dump buffer'
+  };
+  const effectivePreview = !inputText.trim()
+    ? 'Type anything to see intelligent classification'
+    : (overrideType ? (PREVIEW_LABELS[overrideType] || 'Save item') : previewDetails);
+
   const handleCaptureSubmit = () => {
     const raw = inputText.trim();
     if (!raw) return;
@@ -143,8 +160,12 @@ export default function QuickCaptureModal({
       transparent={true}
       onRequestClose={onClose}
     >
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalContent}>
+      <KeyboardAvoidingView
+        style={styles.modalOverlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <Pressable style={{ flex: 1 }} onPress={onClose} />
+        <View style={[styles.modalContent, { paddingBottom: Math.max(insets.bottom, 20) + 8 }]}>
           
           {/* Header */}
           <View style={styles.header}>
@@ -152,7 +173,13 @@ export default function QuickCaptureModal({
               <Ionicons name="flash" size={18} color="#C2A878" />
               <Text style={styles.headerTitle}>UNIVERSAL CAPTURE</Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+            <TouchableOpacity
+              onPress={onClose}
+              style={styles.closeBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel="Close capture modal"
+            >
               <Ionicons name="close" size={20} color="#8B92A0" />
             </TouchableOpacity>
           </View>
@@ -209,9 +236,9 @@ export default function QuickCaptureModal({
                 size={16} 
                 color="#C2A878" 
               />
-              <Text style={styles.previewText}>{previewDetails}</Text>
+              <Text style={styles.previewText}>{effectivePreview}</Text>
             </View>
-            {confidence > 0 && (
+            {confidence > 0 && !overrideType && (
               <View style={[styles.confBadge, { backgroundColor: confidence >= 0.8 ? 'rgba(52, 211, 153, 0.15)' : 'rgba(245, 158, 11, 0.15)' }]}>
                 <Text style={[styles.confText, { color: confidence >= 0.8 ? '#34d399' : '#f59e0b' }]}>
                   {Math.round(confidence * 100)}%
@@ -230,7 +257,7 @@ export default function QuickCaptureModal({
           </TouchableOpacity>
 
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

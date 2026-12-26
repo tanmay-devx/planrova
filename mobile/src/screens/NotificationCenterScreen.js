@@ -30,24 +30,27 @@ import * as Notifications from 'expo-notifications';
 const NOTIFICATION_STYLES = [
   { id: 'gentle', name: 'Gentle & Soft', preview: 'Hey buddy, it is time to study! Grab a tea and open CS101.' },
   { id: 'firm', name: 'Firm & Strict', preview: 'Get to your desk! Your study slot is starting. No excuses.' },
-  { id: 'funny', name: 'Funny & Desi', preview: 'Chai thandi ho rahi hai aur syllabus abhi bhi garam hai. Padhan baith!' },
+  { id: 'funny', name: 'Funny & Desi', preview: 'Chai thandi ho rahi hai aur syllabus abhi bhi garam hai. Padhne baith!' },
   { id: 'challenge', name: 'Challenge Mode', preview: 'Bet you cannot finish 2 focus rounds in a row today. Ready to prove me wrong?' }
 ];
 
 export default function NotificationCenterScreen() {
   const userId = auth.currentUser ? auth.currentUser.uid : 'guest';
   
-  const [settings, setSettings] = useFirestoreData('notification_settings', {
+  const [settings, setSettings, settingsLoading] = useFirestoreData('notification_settings', {
     waterReminders: true,
     taskDeadlines: true,
     habitNudges: true,
     focusReminders: true,
     winddownReminders: true,
+    digestEnabled: false,
     quietHoursEnabled: false,
     quietStart: '22:00',
     quietEnd: '07:00',
     style: 'gentle'
   });
+
+  const hasSyncedInitialRef = useRef(false);
 
   const [previewText, setPreviewText] = useState(NOTIFICATION_STYLES[0].preview);
 
@@ -68,8 +71,12 @@ export default function NotificationCenterScreen() {
         useNativeDriver: true,
       }),
     ]).start();
+  }, []);
 
-    // Verify and ensure active toggled notifications are scheduled on mount
+  // Only sync scheduled reminders once saved preferences finish loading (avoids re-enabling muted alerts!)
+  useEffect(() => {
+    if (settingsLoading || hasSyncedInitialRef.current) return;
+    hasSyncedInitialRef.current = true;
     const checkAndSchedule = async () => {
       try {
         const { status } = await Notifications.getPermissionsAsync();
@@ -85,7 +92,7 @@ export default function NotificationCenterScreen() {
       }
     };
     checkAndSchedule();
-  }, []);
+  }, [settingsLoading]);
 
   useEffect(() => {
     const activeStyle = NOTIFICATION_STYLES.find(s => s.id === settings.style);
@@ -180,7 +187,7 @@ export default function NotificationCenterScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
       <Animated.View style={{ flex: 1, opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}>
         <ScrollView contentContainerStyle={styles.scroll}>
           
@@ -193,15 +200,12 @@ export default function NotificationCenterScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowTitle}>Water Alerts</Text>
                   <Text style={styles.rowDesc}>Reminders to stay hydrated hourly</Text>
-                  {settings.waterReminders && (
-                    <Text style={styles.previewText}>Preview: "Drink water now! You have 1500ml left to reach target."</Text>
-                  )}
                 </View>
               </View>
               <Switch 
                 value={settings.waterReminders} 
                 onValueChange={() => toggleSetting('waterReminders')}
-                trackColor={{ false: '#0F1115', true: 'rgba(186, 117, 23, 0.4)' }}
+                trackColor={{ false: '#0F1115', true: 'rgba(194, 168, 120, 0.4)' }}
                 thumbColor={settings.waterReminders ? '#C2A878' : '#8B92A0'}
               />
             </View>
@@ -215,15 +219,12 @@ export default function NotificationCenterScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowTitle}>Task Deadlines</Text>
                   <Text style={styles.rowDesc}>Alerts before tasks & exams are due</Text>
-                  {settings.taskDeadlines && (
-                    <Text style={styles.previewText}>Preview: "Grinder Alert: Mid-term Exam is due tomorrow at 9 AM!"</Text>
-                  )}
                 </View>
               </View>
               <Switch 
                 value={settings.taskDeadlines} 
                 onValueChange={() => toggleSetting('taskDeadlines')}
-                trackColor={{ false: '#0F1115', true: 'rgba(186, 117, 23, 0.4)' }}
+                trackColor={{ false: '#0F1115', true: 'rgba(194, 168, 120, 0.4)' }}
                 thumbColor={settings.taskDeadlines ? '#C2A878' : '#8B92A0'}
               />
             </View>
@@ -237,15 +238,12 @@ export default function NotificationCenterScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowTitle}>Habit Nudges</Text>
                   <Text style={styles.rowDesc}>Gentle taps to complete daily habits</Text>
-                  {settings.habitNudges && (
-                    <Text style={styles.previewText}>Preview: "Streak Alert: Read 10 pages to save your 5-day habit streak!"</Text>
-                  )}
                 </View>
               </View>
               <Switch 
                 value={settings.habitNudges} 
                 onValueChange={() => toggleSetting('habitNudges')}
-                trackColor={{ false: '#0F1115', true: 'rgba(186, 117, 23, 0.4)' }}
+                trackColor={{ false: '#0F1115', true: 'rgba(194, 168, 120, 0.4)' }}
                 thumbColor={settings.habitNudges ? '#C2A878' : '#8B92A0'}
               />
             </View>
@@ -259,15 +257,12 @@ export default function NotificationCenterScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowTitle}>Focus Nudges</Text>
                   <Text style={styles.rowDesc}>Nudges when study target starts</Text>
-                  {settings.focusReminders && (
-                    <Text style={styles.previewText}>Preview: "Pomodoro Intention: Set a 25-minute timer and begin."</Text>
-                  )}
                 </View>
               </View>
               <Switch 
                 value={settings.focusReminders} 
                 onValueChange={() => toggleSetting('focusReminders')}
-                trackColor={{ false: '#0F1115', true: 'rgba(186, 117, 23, 0.4)' }}
+                trackColor={{ false: '#0F1115', true: 'rgba(194, 168, 120, 0.4)' }}
                 thumbColor={settings.focusReminders ? '#C2A878' : '#8B92A0'}
               />
             </View>
@@ -281,15 +276,12 @@ export default function NotificationCenterScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowTitle}>Night Wind-Down</Text>
                   <Text style={styles.rowDesc}>Reminders at 9 PM to review day & sleep</Text>
-                  {settings.winddownReminders && (
-                    <Text style={styles.previewText}>Preview: "Cosmic Wind-Down: Screen time ends at 10 PM. Rate your day."</Text>
-                  )}
                 </View>
               </View>
               <Switch 
                 value={settings.winddownReminders} 
                 onValueChange={() => toggleSetting('winddownReminders')}
-                trackColor={{ false: '#0F1115', true: 'rgba(186, 117, 23, 0.4)' }}
+                trackColor={{ false: '#0F1115', true: 'rgba(194, 168, 120, 0.4)' }}
                 thumbColor={settings.winddownReminders ? '#C2A878' : '#8B92A0'}
               />
             </View>
@@ -302,16 +294,13 @@ export default function NotificationCenterScreen() {
                 <Ionicons name="mail-open-outline" size={20} color="#C2A878" style={styles.icon} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowTitle}>Smart 9 PM Digest Summary</Text>
-                  <Text style={styles.rowDesc}>Combine all daily alarms into one tap review</Text>
-                  {settings.digestEnabled && (
-                    <Text style={styles.previewText}>Preview: "Tomorrow's summary: 3 tasks due, next class Physics at 9 AM."</Text>
-                  )}
+                  <Text style={styles.rowDesc}>Combine all daily reminders into one review</Text>
                 </View>
               </View>
               <Switch 
                 value={settings.digestEnabled} 
                 onValueChange={() => setSettings({ ...settings, digestEnabled: !settings.digestEnabled })}
-                trackColor={{ false: '#0F1115', true: 'rgba(186, 117, 23, 0.4)' }}
+                trackColor={{ false: '#0F1115', true: 'rgba(194, 168, 120, 0.4)' }}
                 thumbColor={settings.digestEnabled ? '#C2A878' : '#8B92A0'}
               />
             </View>
@@ -330,7 +319,7 @@ export default function NotificationCenterScreen() {
               <Switch 
                 value={settings.quietHoursEnabled} 
                 onValueChange={() => toggleSetting('quietHoursEnabled')}
-                trackColor={{ false: '#0F1115', true: 'rgba(186, 117, 23, 0.4)' }}
+                trackColor={{ false: '#0F1115', true: 'rgba(194, 168, 120, 0.4)' }}
                 thumbColor={settings.quietHoursEnabled ? '#C2A878' : '#8B92A0'}
               />
             </View>
@@ -342,16 +331,40 @@ export default function NotificationCenterScreen() {
                 <Text style={styles.timelineLabelTitle}>Visual Quiet Hours Zone Timeline</Text>
                 <View style={styles.timelineContainer}>
                   <Text style={styles.timelineHourLabel}>12am</Text>
-                  <View style={styles.timelineTrack}>
-                    <View 
-                      style={[
-                        styles.timelineActiveBand, 
-                        { 
-                          left: `${getQuietHoursLeftOffset()}%`, 
-                          width: `${getQuietHoursWidth()}%` 
-                        }
-                      ]} 
-                    />
+                  <View style={[styles.timelineTrack, { overflow: 'hidden' }]}>
+                    {(() => {
+                      const startH = parseInt(settings.quietStart.split(':')[0], 10) || 0;
+                      const endH = parseInt(settings.quietEnd.split(':')[0], 10) || 0;
+                      if (startH > endH) {
+                        return (
+                          <>
+                            <View
+                              style={[
+                                styles.timelineActiveBand,
+                                { left: `${(startH / 24) * 100}%`, width: `${((24 - startH) / 24) * 100}%` }
+                              ]}
+                            />
+                            <View
+                              style={[
+                                styles.timelineActiveBand,
+                                { left: '0%', width: `${(endH / 24) * 100}%` }
+                              ]}
+                            />
+                          </>
+                        );
+                      }
+                      return (
+                        <View
+                          style={[
+                            styles.timelineActiveBand,
+                            {
+                              left: `${getQuietHoursLeftOffset()}%`,
+                              width: `${getQuietHoursWidth()}%`
+                            }
+                          ]}
+                        />
+                      );
+                    })()}
                   </View>
                   <Text style={styles.timelineHourLabel}>12am</Text>
                 </View>
@@ -491,9 +504,9 @@ const styles = StyleSheet.create({
   },
 
   previewCard: {
-    backgroundColor: 'rgba(186, 117, 23, 0.04)',
+    backgroundColor: 'rgba(194, 168, 120, 0.04)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.12)',
+    borderColor: 'rgba(194, 168, 120, 0.12)',
     borderRadius: 20,
     padding: 20,
     marginTop: 8
@@ -524,7 +537,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#1E1B24',
     borderWidth: 1.5,
-    borderColor: 'rgba(186, 117, 23, 0.25)',
+    borderColor: 'rgba(194, 168, 120, 0.25)',
     borderRadius: 20,
     padding: 16,
     marginBottom: 20

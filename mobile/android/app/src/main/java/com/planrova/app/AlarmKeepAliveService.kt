@@ -36,11 +36,40 @@ class AlarmKeepAliveService : Service() {
     private var lastLoggedTargetKey: String? = null
 
     companion object {
-        private const val CHANNEL_ID = "planrova_alarm_keepalive"
+        private const val LEGACY_CHANNEL_ID = "planrova_alarm_keepalive"
+        private const val CHANNEL_ID = "planrova_alarm_keepalive_v2"
         private const val NOTIFICATION_ID = 9998
+        private const val RESTART_REQUEST_CODE = 77777
+
+        private fun cancelScheduledRestart(context: Context) {
+            try {
+                val restartIntent = Intent(context.applicationContext, AlarmKeepAliveService::class.java).apply {
+                    setPackage(context.packageName)
+                }
+                val pi = PendingIntent.getService(
+                    context.applicationContext,
+                    RESTART_REQUEST_CODE,
+                    restartIntent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                )
+                if (pi != null) {
+                    val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                    am.cancel(pi)
+                    pi.cancel()
+                }
+            } catch (e: Exception) {
+                // ignore
+            }
+        }
 
         fun sync(context: Context) {
             try {
+                if (!AlarmPrefs.isKeepAliveEnabled(context)) {
+                    cancelScheduledRestart(context)
+                    AlarmPrefs.setKeepAliveRunning(context, false)
+                    context.stopService(Intent(context, AlarmKeepAliveService::class.java))
+                    return
+                }
                 val intent = Intent(context, AlarmKeepAliveService::class.java).apply {
                     action = "com.planrova.app.ACTION_SYNC_KEEPALIVE"
                 }
@@ -69,6 +98,15 @@ class AlarmKeepAliveService : Service() {
         // Always promote to foreground immediately so Android 14 never throws ForegroundServiceDidNotStartInTimeException
         if (!promoteForeground(notifText)) {
             stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (!AlarmPrefs.isKeepAliveEnabled(this)) {
+            cancelScheduledRestart(this)
+            AlarmPrefs.setKeepAliveRunning(this, false)
+            releaseSoonWakeLock()
+            mainHandler.removeCallbacksAndMessages(null)
+            stopSelfGracefully()
             return START_NOT_STICKY
         }
 
@@ -186,6 +224,16 @@ class AlarmKeepAliveService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        if (!AlarmPrefs.isKeepAliveEnabled(this)) {
+            AlarmPrefs.logEvent(this, "TASK_REMOVED", "App swiped from Recents — OS alarms re-armed (keep-alive off)")
+            try {
+                AlarmScheduler.rescheduleAllAlarms(this)
+                cancelScheduledRestart(this)
+            } catch (e: Exception) {
+                AlarmPrefs.logEvent(this, "TASK_REMOVED_ERR", e.message ?: "unknown")
+            }
+            return
+        }
         AlarmPrefs.logEvent(this, "TASK_REMOVED", "App swiped from Recents — re-arming keep-alive & OS alarms")
         try {
             AlarmScheduler.rescheduleAllAlarms(this)
@@ -194,7 +242,7 @@ class AlarmKeepAliveService : Service() {
             }
             val pi = PendingIntent.getService(
                 applicationContext,
-                77777,
+                RESTART_REQUEST_CODE,
                 restartIntent,
                 PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -237,8 +285,9 @@ class AlarmKeepAliveService : Service() {
             .setContentText(contentText)
             .setOngoing(true)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setContentIntent(openAppPi)
             .build()
 
@@ -301,16 +350,24 @@ class AlarmKeepAliveService : Service() {
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            // Remove legacy IMPORTANCE_LOW channel so users don't see duplicate entries in Settings
+            try {
+                if (nm.getNotificationChannel(LEGACY_CHANNEL_ID) != null) {
+                    nm.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+                }
+            } catch (e: Exception) {
+                // ignore
+            }
             val ch = NotificationChannel(
                 CHANNEL_ID,
                 "Planrova Alarm Reliability",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
                 description = "Keeps scheduled alarms active when the app is closed from Recents"
                 setShowBadge(false)
                 setSound(null, null)
                 enableVibration(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
             }
             nm.createNotificationChannel(ch)
         }

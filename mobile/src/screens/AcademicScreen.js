@@ -17,10 +17,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
-import { ACADEMIC_STORAGE_KEYS } from '../../../shared/domain/academic/academic.types';
+import { ACADEMIC_STORAGE_KEYS, GRADING_SCALE_TYPES } from '../../../shared/domain/academic/academic.types';
 import { computeAcademicDashboard } from '../../../shared/domain/academic/academic-dashboard.engine';
 import { generateReviewQueue, processFlashcardReview } from '../../../shared/domain/academic/spaced-repetition.engine';
 import { simulateMultiSemesterTarget } from '../../../shared/domain/academic/gpa.engine';
+import { showToast } from '../utils/toast';
+import { COLORS, FONTS } from '../theme';
 
 export default function AcademicScreen({ navigation }) {
   const [courses, setCourses] = useFirestoreData(ACADEMIC_STORAGE_KEYS.COURSES, []);
@@ -41,13 +43,14 @@ export default function AcademicScreen({ navigation }) {
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
   const [isCardFlipped, setIsCardFlipped] = useState(false);
 
-  // GPA What-If Target Simulator State
+  // GPA What-If Target Simulator State (default 10-point CGPA, toggleable to 4.0)
   const [gpaModalVisible, setGpaModalVisible] = useState(false);
-  const [targetCGPAInput, setTargetCGPAInput] = useState('3.80');
-  const [upcomingCreditsInput, setUpcomingCreditsInput] = useState('15');
+  const [gpaScaleType, setGpaScaleType] = useState(GRADING_SCALE_TYPES.POINTS_10);
+  const [targetCGPAInput, setTargetCGPAInput] = useState('8.50');
+  const [upcomingCreditsInput, setUpcomingCreditsInput] = useState('20');
   const [simulationResult, setSimulationResult] = useState(null);
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = new Date().toLocaleDateString('en-CA');
   const activeSemester = semesters.find(s => s.status === 'active') || semesters[0] || { name: 'Current Semester' };
 
   const dashboard = computeAcademicDashboard({
@@ -113,21 +116,24 @@ export default function AcademicScreen({ navigation }) {
       setIsCardFlipped(false);
     } else {
       setFlashcardModalVisible(false);
-      Alert.alert('Session Complete', 'Great job! You reviewed all due cards.');
+      showToast('Session complete! Reviewed all due cards', 'success');
     }
   };
 
-  const handleRunGPASimulation = () => {
-    const currentCGPA = dashboard.semesterSummary.currentSGPA || 3.5;
-    const completedCredits = dashboard.semesterSummary.totalCredits || 15;
-    const targetCGPA = parseFloat(targetCGPAInput) || 3.8;
-    const upcomingCredits = parseFloat(upcomingCreditsInput) || 15;
+  const handleRunGPASimulation = (targetOverride, creditsOverride, scaleOverride) => {
+    const activeScale = scaleOverride || gpaScaleType;
+    const isTenPoint = activeScale === GRADING_SCALE_TYPES.POINTS_10;
+    const currentCGPA = dashboard.semesterSummary.currentSGPA || (isTenPoint ? 7.5 : 3.5);
+    const completedCredits = dashboard.semesterSummary.totalCredits || (isTenPoint ? 20 : 15);
+    const targetCGPA = parseFloat(targetOverride !== undefined ? targetOverride : targetCGPAInput) || (isTenPoint ? 8.5 : 3.8);
+    const upcomingCredits = parseFloat(creditsOverride !== undefined ? creditsOverride : upcomingCreditsInput) || (isTenPoint ? 20 : 15);
 
     const result = simulateMultiSemesterTarget({
       currentCGPA,
       completedCredits,
       upcomingSemesters: [{ name: 'Upcoming Semester', credits: upcomingCredits }],
-      targetCGPA
+      targetCGPA,
+      gradingScale: activeScale
     });
 
     setSimulationResult(result);
@@ -136,7 +142,7 @@ export default function AcademicScreen({ navigation }) {
   const currentReviewCard = reviewQueue[currentCardIndex];
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Header */}
         <View style={styles.headerRow}>
@@ -273,7 +279,7 @@ export default function AcademicScreen({ navigation }) {
             <TextInput
               style={styles.modalInput}
               placeholder="e.g. Operating Systems"
-              placeholderTextColor="#78716c"
+              placeholderTextColor="#5A6070"
               value={newCourseName}
               onChangeText={setNewCourseName}
             />
@@ -282,7 +288,7 @@ export default function AcademicScreen({ navigation }) {
             <TextInput
               style={styles.modalInput}
               placeholder="e.g. CS 301"
-              placeholderTextColor="#78716c"
+              placeholderTextColor="#5A6070"
               value={newCourseCode}
               onChangeText={setNewCourseCode}
             />
@@ -321,7 +327,7 @@ export default function AcademicScreen({ navigation }) {
         onRequestClose={() => setFlashcardModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { maxHeight: '85%' }]}>
+          <View style={[styles.modalContent, { maxHeight: '85%' }]}>
             <View style={styles.reviewModalHeader}>
               <View>
                 <Text style={styles.modalTitle}>Flashcard Review</Text>
@@ -330,7 +336,7 @@ export default function AcademicScreen({ navigation }) {
                 </Text>
               </View>
               <TouchableOpacity onPress={() => setFlashcardModalVisible(false)}>
-                <Ionicons name="close" size={24} color="#a8a29e" />
+                <Ionicons name="close" size={24} color="#8B92A0" />
               </TouchableOpacity>
             </View>
 
@@ -386,12 +392,44 @@ export default function AcademicScreen({ navigation }) {
         onRequestClose={() => setGpaModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+          <View style={styles.modalContent}>
             <View style={styles.reviewModalHeader}>
               <Text style={styles.modalTitle}>GPA What-If Simulator</Text>
               <TouchableOpacity onPress={() => setGpaModalVisible(false)}>
-                <Ionicons name="close" size={24} color="#a8a29e" />
+                <Ionicons name="close" size={24} color={COLORS.textSecondary} />
               </TouchableOpacity>
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+              {[
+                { id: GRADING_SCALE_TYPES.POINTS_10, label: '10.0 CGPA', defaultTarget: '8.50' },
+                { id: GRADING_SCALE_TYPES.LETTER_4_0, label: '4.0 GPA', defaultTarget: '3.80' }
+              ].map((opt) => {
+                const active = gpaScaleType === opt.id;
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 8,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      borderWidth: 1,
+                      backgroundColor: active ? COLORS.goldSoft : COLORS.bg,
+                      borderColor: active ? COLORS.gold : COLORS.border
+                    }}
+                    onPress={() => {
+                      setGpaScaleType(opt.id);
+                      setTargetCGPAInput(opt.defaultTarget);
+                      handleRunGPASimulation(opt.defaultTarget, upcomingCreditsInput, opt.id);
+                    }}
+                  >
+                    <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: active ? COLORS.gold : COLORS.textSecondary }}>
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
 
             <Text style={styles.inputLabel}>Target CGPA</Text>
@@ -401,7 +439,7 @@ export default function AcademicScreen({ navigation }) {
               value={targetCGPAInput}
               onChangeText={(val) => {
                 setTargetCGPAInput(val);
-                setTimeout(handleRunGPASimulation, 50);
+                handleRunGPASimulation(val, upcomingCreditsInput);
               }}
             />
 
@@ -412,18 +450,20 @@ export default function AcademicScreen({ navigation }) {
               value={upcomingCreditsInput}
               onChangeText={(val) => {
                 setUpcomingCreditsInput(val);
-                setTimeout(handleRunGPASimulation, 50);
+                handleRunGPASimulation(targetCGPAInput, val);
               }}
             />
 
             {simulationResult && (
               <View style={styles.simResultCard}>
                 <Text style={styles.simResultLabel}>Required Upcoming SGPA:</Text>
-                <Text style={[styles.simResultValue, { color: simulationResult.isFeasible ? '#10b981' : '#ef4444' }]}>
+                <Text style={[styles.simResultValue, { color: simulationResult.isFeasible ? COLORS.success : COLORS.danger }]}>
                   {simulationResult.requiredSGPA !== null ? simulationResult.requiredSGPA.toFixed(2) : 'N/A'}
                 </Text>
-                <Text style={[styles.simBadge, { color: simulationResult.isFeasible ? '#10b981' : '#ef4444' }]}>
-                  {simulationResult.isFeasible ? '✓ Feasible Target' : '⚠ Exceeds Scale Maximum (4.0)'}
+                <Text style={[styles.simBadge, { color: simulationResult.isFeasible ? COLORS.success : COLORS.danger }]}>
+                  {simulationResult.isFeasible
+                    ? '✓ Feasible Target'
+                    : `⚠ Exceeds Scale Maximum (${gpaScaleType === GRADING_SCALE_TYPES.POINTS_10 ? '10.0' : '4.0'})`}
                 </Text>
               </View>
             )}
@@ -456,28 +496,29 @@ const styles = StyleSheet.create({
     marginBottom: 20
   },
   headerTitle: {
+    fontFamily: FONTS.bold,
     fontSize: 22,
-    fontWeight: '800',
-    color: '#C2A878'
+    color: COLORS.gold
   },
   headerSubtitle: {
+    fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#a8a29e',
+    color: COLORS.textSecondary,
     marginTop: 2
   },
   addCourseBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#C2A878',
+    backgroundColor: COLORS.gold,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 8
+    borderRadius: 10
   },
   addCourseBtnText: {
+    fontFamily: FONTS.bold,
     fontSize: 12,
-    fontWeight: '700',
-    color: '#000'
+    color: COLORS.bg
   },
   metricsRow: {
     flexDirection: 'row',
@@ -495,18 +536,18 @@ const styles = StyleSheet.create({
   metricLabel: {
     fontSize: 10,
     textTransform: 'uppercase',
-    fontWeight: '700',
-    color: '#a8a29e'
+    fontFamily: 'PlusJakartaSans_700Bold',
+    color: '#8B92A0'
   },
   metricValue: {
     fontSize: 20,
-    fontWeight: '800',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#C2A878',
     marginVertical: 4
   },
   metricSub: {
     fontSize: 10,
-    color: '#78716c'
+    color: '#5A6070'
   },
   reviewBanner: {
     flexDirection: 'row',
@@ -521,12 +562,12 @@ const styles = StyleSheet.create({
   },
   bannerTitle: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#10b981'
   },
   bannerSub: {
     fontSize: 11,
-    color: '#a8a29e',
+    color: '#8B92A0',
     marginTop: 2
   },
   reviewBtn: {
@@ -537,7 +578,7 @@ const styles = StyleSheet.create({
   },
   reviewBtnText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#000'
   },
   sectionWrap: {
@@ -545,7 +586,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#fff',
     marginBottom: 12
   },
@@ -562,21 +603,21 @@ const styles = StyleSheet.create({
   },
   examName: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#fff'
   },
   examCourse: {
     fontSize: 11,
-    color: '#a8a29e',
+    color: '#8B92A0',
     marginTop: 2
   },
   examDays: {
     fontSize: 13,
-    fontWeight: '700'
+    fontFamily: 'PlusJakartaSans_700Bold'
   },
   examDate: {
     fontSize: 10,
-    color: '#78716c',
+    color: '#5A6070',
     marginTop: 2
   },
   courseCard: {
@@ -601,13 +642,13 @@ const styles = StyleSheet.create({
   },
   courseCode: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     textTransform: 'uppercase',
     color: '#C2A878'
   },
   courseName: {
     fontSize: 15,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#fff',
     marginTop: 2
   },
@@ -621,11 +662,11 @@ const styles = StyleSheet.create({
   },
   progressLabel: {
     fontSize: 10,
-    color: '#a8a29e'
+    color: '#8B92A0'
   },
   progressPct: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#fff'
   },
   progressBarBg: {
@@ -646,7 +687,7 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 12,
-    color: '#a8a29e',
+    color: '#8B92A0',
     textAlign: 'center'
   },
   modalOverlay: {
@@ -666,15 +707,15 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#C2A878',
     marginBottom: 14
   },
   inputLabel: {
     fontSize: 10,
     textTransform: 'uppercase',
-    color: '#a8a29e',
-    fontWeight: '700',
+    color: '#8B92A0',
+    fontFamily: 'PlusJakartaSans_700Bold',
     marginBottom: 4
   },
   modalInput: {
@@ -702,7 +743,7 @@ const styles = StyleSheet.create({
   modalCancelBtnText: {
     color: '#fff',
     fontSize: 12,
-    fontWeight: '600'
+    fontFamily: 'PlusJakartaSans_600SemiBold'
   },
   modalSaveBtn: {
     paddingHorizontal: 18,
@@ -713,7 +754,7 @@ const styles = StyleSheet.create({
   modalSaveBtnText: {
     color: '#000',
     fontSize: 12,
-    fontWeight: '700'
+    fontFamily: 'PlusJakartaSans_700Bold'
   },
   reviewModalHeader: {
     flexDirection: 'row',
@@ -723,7 +764,7 @@ const styles = StyleSheet.create({
   },
   cardProgressText: {
     fontSize: 11,
-    color: '#a8a29e',
+    color: '#8B92A0',
     marginTop: 2
   },
   flashcardContainer: {
@@ -746,21 +787,21 @@ const styles = StyleSheet.create({
   },
   cardSideLabel: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: 'PlusJakartaSans_700Bold',
     letterSpacing: 1,
     color: '#C2A878',
     marginBottom: 12
   },
   cardContentText: {
     fontSize: 16,
-    fontWeight: '600',
+    fontFamily: 'PlusJakartaSans_600SemiBold',
     color: '#fff',
     textAlign: 'center',
     lineHeight: 24
   },
   cardCourseLabel: {
     fontSize: 10,
-    color: '#a8a29e',
+    color: '#8B92A0',
     marginTop: 14
   },
   flipBtn: {
@@ -773,7 +814,7 @@ const styles = StyleSheet.create({
   },
   flipBtnText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#C2A878'
   },
   ratingBtnGrid: {
@@ -789,7 +830,7 @@ const styles = StyleSheet.create({
   },
   ratingBtnText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#fff'
   },
   simResultCard: {
@@ -803,18 +844,18 @@ const styles = StyleSheet.create({
   },
   simResultLabel: {
     fontSize: 11,
-    color: '#a8a29e',
+    color: '#8B92A0',
     textTransform: 'uppercase',
-    fontWeight: '600'
+    fontFamily: 'PlusJakartaSans_600SemiBold'
   },
   simResultValue: {
     fontSize: 26,
-    fontWeight: '800',
+    fontFamily: 'PlusJakartaSans_700Bold',
     marginVertical: 4
   },
   simBadge: {
     fontSize: 11,
-    fontWeight: '700'
+    fontFamily: 'PlusJakartaSans_700Bold'
   }
 });
 

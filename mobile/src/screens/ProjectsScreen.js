@@ -116,13 +116,13 @@ export default function ProjectsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
       {/* Header */}
       <View style={styles.header}>
         <View>
           <Text style={styles.headerTitle}>Projects Workspace</Text>
           <Text style={styles.headerSubtitle}>
-            {projectSummaries.length} active initiatives & roadmaps
+            {projectSummaries.length} {activeFilter === 'all' ? 'total' : activeFilter} project{projectSummaries.length === 1 ? '' : 's'}
           </Text>
         </View>
         <TouchableOpacity
@@ -189,14 +189,14 @@ export default function ProjectsScreen() {
                 {/* Stats & Metadata Row */}
                 <View style={styles.statsRow}>
                   <View style={styles.statItem}>
-                    <Ionicons name="flag-outline" size={14} color="#a8a29e" />
+                    <Ionicons name="flag-outline" size={14} color="#8B92A0" />
                     <Text style={styles.statText}>
                       {proj.completedMilestones}/{proj.totalMilestones} Milestones
                     </Text>
                   </View>
 
                   <View style={styles.statItem}>
-                    <Ionicons name="checkbox-outline" size={14} color="#a8a29e" />
+                    <Ionicons name="checkbox-outline" size={14} color="#8B92A0" />
                     <Text style={styles.statText}>
                       {proj.completedTasks}/{proj.totalTasks} Tasks
                     </Text>
@@ -224,7 +224,7 @@ export default function ProjectsScreen() {
                     <Ionicons
                       name={proj.status === 'completed' ? 'checkmark-circle' : 'ellipse-outline'}
                       size={16}
-                      color={proj.status === 'completed' ? '#10b981' : '#a8a29e'}
+                      color={proj.status === 'completed' ? '#10b981' : '#8B92A0'}
                     />
                     <Text style={[styles.toggleBtnText, proj.status === 'completed' && { color: '#10b981' }]}>
                       {proj.status === 'completed' ? 'Completed' : 'Mark Complete'}
@@ -249,7 +249,7 @@ export default function ProjectsScreen() {
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>New Project Initiative</Text>
               <TouchableOpacity onPress={() => setModalVisible(false)}>
-                <Ionicons name="close" size={24} color="#a8a29e" />
+                <Ionicons name="close" size={24} color="#8B92A0" />
               </TouchableOpacity>
             </View>
 
@@ -350,7 +350,7 @@ const styles = StyleSheet.create({
   filterTabText: {
     fontSize: 12,
     color: '#8B92A0',
-    fontWeight: '600'
+    fontFamily: 'PlusJakartaSans_600SemiBold'
   },
   filterTabTextActive: {
     color: '#C2A878'
@@ -390,7 +390,7 @@ const styles = StyleSheet.create({
   },
   healthText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     textTransform: 'uppercase'
   },
   progressContainer: {
@@ -432,7 +432,7 @@ const styles = StyleSheet.create({
   },
   statText: {
     fontSize: 11,
-    color: '#a8a29e'
+    color: '#8B92A0'
   },
   cardActions: {
     flexDirection: 'row',
@@ -453,8 +453,8 @@ const styles = StyleSheet.create({
   },
   toggleBtnText: {
     fontSize: 11,
-    fontWeight: '600',
-    color: '#a8a29e'
+    fontFamily: 'PlusJakartaSans_600SemiBold',
+    color: '#8B92A0'
   },
   centerContainer: {
     flex: 1,
@@ -501,7 +501,7 @@ const styles = StyleSheet.create({
   },
   inputLabel: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#5A6070',
     letterSpacing: 1
   },

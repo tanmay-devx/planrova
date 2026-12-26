@@ -74,6 +74,12 @@ export function useFirestoreData(storageKey, defaultValue = []) {
   const [syncStatus, setSyncStatus] = useState('synced'); // 'synced' | 'syncing' | 'offline' | 'error'
   const isMountedRef = useRef(true);
   const activeUserRef = useRef(null);
+  const dataRef = useRef(defaultValue);
+
+  // Keep latest value in ref so functional updaters always read fresh state
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -175,9 +181,16 @@ export function useFirestoreData(storageKey, defaultValue = []) {
   }, [storageKey]);
 
   // Write function that persists to local AsyncStorage immediately and syncs to Firestore
-  const saveData = useCallback(async (newData) => {
+  const saveData = useCallback(async (newDataOrUpdater) => {
     const user = auth.currentUser;
     if (!user) return;
+
+    const newData = typeof newDataOrUpdater === 'function'
+      ? newDataOrUpdater(dataRef.current)
+      : newDataOrUpdater;
+
+    // Update ref synchronously so back-to-back calls chain cleanly
+    dataRef.current = newData;
 
     const userId = user.uid;
     const cacheKey = getLocalCacheKey(userId, storageKey);

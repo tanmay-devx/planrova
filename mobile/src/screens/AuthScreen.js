@@ -10,7 +10,10 @@ import {
   Animated,
   Easing,
   Image,
-  Alert
+  Alert,
+  KeyboardAvoidingView,
+  ScrollView,
+  Platform
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -25,9 +28,11 @@ export default function AuthScreen({ onAuthSuccess }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [emailFocused, setEmailFocused] = useState(false);
   const [passwordFocused, setPasswordFocused] = useState(false);
+  const passwordInputRef = useRef(null);
   const [showPassword, setShowPassword] = useState(false);
   const [forgotPasswordSent, setForgotPasswordSent] = useState(false);
 
@@ -140,22 +145,47 @@ export default function AuthScreen({ onAuthSuccess }) {
       <View style={styles.glowTopRight} pointerEvents="none" />
       <View style={styles.glowBottomLeft} pointerEvents="none" />
 
-      <View style={styles.authContainer}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+      <ScrollView
+        contentContainerStyle={styles.authContainer}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <Animated.View style={[
           styles.authCard,
           {
             opacity: fadeAnim,
             transform: [
-              { translateY: slideAnim },
-              { scale: logoScale }
+              { translateY: slideAnim }
             ]
           }
         ]}>
           <View style={styles.brandRow}>
-            <Image source={require('../../assets/icon.png')} style={styles.brandLogo} />
+            <Animated.Image
+              source={require('../../assets/icon.png')}
+              style={[styles.brandLogo, { transform: [{ scale: logoScale }] }]}
+            />
             <Text style={styles.brandTitle}>Planrova</Text>
           </View>
-          <Text style={styles.subtitle}>Your second brain & focus space.</Text>
+          <Text style={styles.subtitle}>Your calm student workspace.</Text>
+
+          <View style={styles.modeToggleRow}>
+            <TouchableOpacity
+              style={[styles.modeToggleBtn, authMode === 'login' && styles.modeToggleBtnActive]}
+              onPress={() => { setAuthMode('login'); setAuthError(''); }}
+            >
+              <Text style={[styles.modeToggleText, authMode === 'login' && styles.modeToggleTextActive]}>Sign In</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.modeToggleBtn, authMode === 'signup' && styles.modeToggleBtnActive]}
+              onPress={() => { setAuthMode('signup'); setAuthError(''); }}
+            >
+              <Text style={[styles.modeToggleText, authMode === 'signup' && styles.modeToggleTextActive]}>Create Account</Text>
+            </TouchableOpacity>
+          </View>
           
           <View style={styles.inputGroup}>
             <Text style={[styles.label, emailFocused && styles.labelFocused]}>School / College Email</Text>
@@ -167,6 +197,8 @@ export default function AuthScreen({ onAuthSuccess }) {
               placeholderTextColor="#5A6070"
               autoCapitalize="none"
               keyboardType="email-address"
+              returnKeyType="next"
+              onSubmitEditing={() => passwordInputRef.current?.focus()}
               accessibilityLabel="Email address input"
               onFocus={() => setEmailFocused(true)}
               onBlur={() => setEmailFocused(false)}
@@ -177,18 +209,22 @@ export default function AuthScreen({ onAuthSuccess }) {
             <Text style={[styles.label, passwordFocused && styles.labelFocused]}>Password</Text>
             <View style={styles.passwordRow}>
               <TextInput 
+                ref={passwordInputRef}
                 style={[styles.inputPassword, passwordFocused && styles.inputFocused]} 
                 value={password} 
                 onChangeText={setPassword} 
                 placeholder="Min 8 characters"
                 placeholderTextColor="#5A6070"
                 secureTextEntry={!showPassword}
+                returnKeyType="go"
+                onSubmitEditing={authMode === 'login' ? handleLogin : handleSignup}
                 accessibilityLabel="Password input"
                 onFocus={() => setPasswordFocused(true)}
                 onBlur={() => setPasswordFocused(false)}
               />
               <TouchableOpacity
                 style={styles.eyeBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 onPress={() => setShowPassword(v => !v)}
                 accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
               >
@@ -198,14 +234,17 @@ export default function AuthScreen({ onAuthSuccess }) {
           </View>
 
           {/* Forgot Password */}
+          {authMode === 'login' && (
           <TouchableOpacity
             style={styles.forgotBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             onPress={handleForgotPassword}
             disabled={isSubmitting}
             accessibilityLabel="Forgot password"
           >
             <Text style={styles.forgotBtnText}>Forgot Password?</Text>
           </TouchableOpacity>
+          )}
 
           {forgotPasswordSent && (
             <View style={styles.successBanner}>
@@ -218,31 +257,24 @@ export default function AuthScreen({ onAuthSuccess }) {
 
           <TouchableOpacity 
             style={[styles.btnPrimary, isSubmitting && styles.btnDisabled]} 
-            onPress={handleLogin}
+            onPress={authMode === 'login' ? handleLogin : handleSignup}
             disabled={isSubmitting}
             activeOpacity={0.8}
-            accessibilityLabel="Sign in to Planrova"
+            accessibilityLabel={authMode === 'login' ? 'Sign in to Planrova' : 'Create a new Planrova account'}
           >
             {isSubmitting ? (
               <ActivityIndicator color="#0F1115" size="small" />
             ) : (
-              <Text style={styles.btnPrimaryText}>Enter Workspace</Text>
+              <Text style={styles.btnPrimaryText}>
+                {authMode === 'login' ? 'Sign In' : 'Create Account'}
+              </Text>
             )}
           </TouchableOpacity>
 
-          <TouchableOpacity 
-            style={[styles.btnGhost, isSubmitting && styles.btnDisabled]} 
-            onPress={handleSignup}
-            disabled={isSubmitting}
-            activeOpacity={0.8}
-            accessibilityLabel="Create a new Planrova account"
-          >
-            <Text style={styles.btnGhostText}>Create New Desk</Text>
-          </TouchableOpacity>
-
-          <Text style={styles.desiFooter}>Made for Indian Students 🇮🇳</Text>
+          <Text style={styles.desiFooter}>Built for students, by design</Text>
         </Animated.View>
-      </View>
+      </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -253,7 +285,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0F1115' 
   },
   authContainer: { 
-    flex: 1, 
+    flexGrow: 1, 
     justifyContent: 'center', 
     padding: 20 
   },
@@ -389,11 +421,40 @@ const styles = StyleSheet.create({
     fontFamily: 'PlusJakartaSans_500Medium'
   },
   errorText: {
-    color: '#EF4444',
+    color: '#C47070',
     fontSize: 12,
     fontFamily: 'PlusJakartaSans_500Medium',
     marginBottom: 14,
     textAlign: 'center'
+  },
+  modeToggleRow: {
+    flexDirection: 'row',
+    backgroundColor: '#0F1115',
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)'
+  },
+  modeToggleBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 9,
+    alignItems: 'center'
+  },
+  modeToggleBtnActive: {
+    backgroundColor: 'rgba(194, 168, 120, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(194, 168, 120, 0.3)'
+  },
+  modeToggleText: {
+    fontFamily: 'PlusJakartaSans_600SemiBold',
+    fontSize: 13,
+    color: '#8B92A0'
+  },
+  modeToggleTextActive: {
+    color: '#C2A878',
+    fontFamily: 'PlusJakartaSans_700Bold'
   },
   btnPrimary: {
     backgroundColor: '#C2A878',
@@ -424,10 +485,11 @@ const styles = StyleSheet.create({
     opacity: 0.6
   },
   desiFooter: {
+    fontFamily: 'PlusJakartaSans_500Medium',
     textAlign: 'center',
     fontSize: 11,
     color: '#5A6070',
-    marginTop: 4
+    marginTop: 6
   }
 });
 

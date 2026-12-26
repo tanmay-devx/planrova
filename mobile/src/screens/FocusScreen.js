@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Modal, Alert, Platform, StatusBar, Animated, Easing, ActivityIndicator, AppState, Share } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Modal, Alert, Platform, StatusBar, Animated, Easing, ActivityIndicator, AppState, Share, Vibration } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
@@ -125,7 +125,8 @@ export default function FocusScreen() {
   const handleShareSession = async () => {
     try {
       const taskStr = committedIntention ? `"${committedIntention}"` : "my study goals";
-      const msg = `🔥 Just finished a 25-minute Deep Study session on ${taskStr} with only ${distractionsCount} distractions on Planrova! 🚀📚`;
+      const mins = focusSettings.workTime || 25;
+      const msg = `🔥 Just finished a ${mins}-minute Deep Study session on ${taskStr} with only ${distractionsCount} distractions on Planrova! 🚀📚`;
       await Share.share({ message: msg });
       Vibration.vibrate(40);
     } catch (e) {
@@ -311,46 +312,15 @@ export default function FocusScreen() {
 
   // Gamification & Tracking
   const [gamification, setGamification] = useFirestoreData('gamification', { level: 1, xp: 0 });
-  const [pomodoroStats, setPomodoroStats] = useFirestoreData('pomodoro_stats', { roundsToday: 0, date: new Date().toISOString().split('T')[0] });
+  const [pomodoroStats, setPomodoroStats] = useFirestoreData('pomodoro_stats', { roundsToday: 0, date: new Date().toLocaleDateString('en-CA') });
 
   // Reset stats if new day
   useEffect(() => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = new Date().toLocaleDateString('en-CA');
     if (pomodoroStats.date !== today) {
       setPomodoroStats({ roundsToday: 0, date: today });
     }
-  }, []);
-
-  // Timer Tick Interval
-  useEffect(() => {
-    let interval = null;
-    if (isActive && timeLeft > 0) {
-      interval = setInterval(() => {
-        setTimeLeft((time) => time - 1);
-      }, 1000);
-    } else if (isActive && timeLeft === 0) {
-      clearInterval(interval);
-      setIsActive(false);
-      setIsFullScreenLock(false);
-      
-      if (mode === 'work') {
-        if (activeTaskId) {
-          const updatedTasks = tasks.map(t => t.id === activeTaskId ? { ...t, completed: true } : t);
-          setTasks(updatedTasks);
-          awardXP(userId, gamification, 35, `Completed task "${tasks.find(x => x.id === activeTaskId)?.title || 'Task'}" in Focus block`).then(setGamification);
-        } else {
-          awardXP(userId, gamification, 20, 'Completed Pomodoro study round').then(setGamification);
-        }
-        setPomodoroStats(prev => ({ ...prev, roundsToday: prev.roundsToday + 1 }));
-        setShowSummaryModal(true);
-      } else {
-        setMode('work');
-        setTimeLeft(WORK_TIME);
-        Alert.alert("Break Over!", "Back to study desk! Commit to a focus target.");
-      }
-    }
-    return () => clearInterval(interval);
-  }, [isActive, timeLeft, mode]);
+  }, [pomodoroStats.date]);
 
   // Handle Exit Press Countdown
   useEffect(() => {
@@ -494,6 +464,19 @@ export default function FocusScreen() {
     };
   }, [isActive]);
 
+  // Keep fresh refs so timer completion never writes stale tasks/XP/settings
+  const tasksRef = useRef(tasks);
+  const activeTaskIdRef = useRef(activeTaskId);
+  const gamificationRef = useRef(gamification);
+  const userIdRef = useRef(userId);
+  const focusSettingsRef = useRef(focusSettings);
+
+  useEffect(() => { tasksRef.current = tasks; }, [tasks]);
+  useEffect(() => { activeTaskIdRef.current = activeTaskId; }, [activeTaskId]);
+  useEffect(() => { gamificationRef.current = gamification; }, [gamification]);
+  useEffect(() => { userIdRef.current = userId; }, [userId]);
+  useEffect(() => { focusSettingsRef.current = focusSettings; }, [focusSettings]);
+
   // Timer Tick Interval
   useEffect(() => {
     let interval = null;
@@ -508,18 +491,21 @@ export default function FocusScreen() {
       cancelFocusAlerts();
       
       if (mode === 'work') {
-        if (activeTaskId) {
-          const updatedTasks = tasks.map(t => t.id === activeTaskId ? { ...t, completed: true } : t);
-          setTasks(updatedTasks);
-          awardXP(userId, gamification, 35, `Completed task "${tasks.find(x => x.id === activeTaskId)?.title || 'Task'}" in Focus block`).then(setGamification);
+        const curTaskId = activeTaskIdRef.current;
+        const curTasks = tasksRef.current || [];
+        const curGamification = gamificationRef.current || { level: 1, xp: 0 };
+        const curUserId = userIdRef.current;
+        if (curTaskId) {
+          setTasks(prev => (prev || []).map(t => t.id === curTaskId ? { ...t, completed: true } : t));
+          awardXP(curUserId, curGamification, 35, `Completed task "${curTasks.find(x => x.id === curTaskId)?.title || 'Task'}" in Focus block`).then(setGamification);
         } else {
-          awardXP(userId, gamification, 20, 'Completed Pomodoro study round').then(setGamification);
+          awardXP(curUserId, curGamification, 20, 'Completed Pomodoro study round').then(setGamification);
         }
-        setPomodoroStats(prev => ({ ...prev, roundsToday: prev.roundsToday + 1 }));
+        setPomodoroStats(prev => ({ ...prev, roundsToday: (prev?.roundsToday || 0) + 1 }));
         setShowSummaryModal(true);
       } else {
         setMode('work');
-        setTimeLeft((focusSettings.workTime || 25) * 60);
+        setTimeLeft((focusSettingsRef.current?.workTime || 25) * 60);
         Alert.alert("Break Over!", "Back to study desk! Commit to a focus target.");
       }
     }
@@ -927,7 +913,7 @@ export default function FocusScreen() {
             
             <View style={styles.summaryBoxRow}>
               <View style={styles.summaryItemCol}>
-                <Text style={styles.summaryItemVal}>25m</Text>
+                <Text style={styles.summaryItemVal}>{focusSettings.workTime || 25}m</Text>
                 <Text style={styles.summaryItemLabel}>FOCUS TIME</Text>
               </View>
               <View style={styles.summaryItemCol}>
@@ -967,12 +953,12 @@ export default function FocusScreen() {
             {/* Share & Next Actions */}
             <View style={{ gap: 12, marginTop: 12, marginBottom: 12 }}>
               <TouchableOpacity 
-                style={styles.shareSessionBtn} 
+                style={[styles.shareSessionBtn, { backgroundColor: '#C2A878' }]} 
                 onPress={handleShareSession}
                 activeOpacity={0.8}
               >
-                <Ionicons name="logo-whatsapp" size={16} color="#0F1115" style={{ marginRight: 6 }} />
-                <Text style={styles.shareSessionBtnText}>Share Status on WhatsApp</Text>
+                <Ionicons name="share-social-outline" size={16} color="#0F1115" style={{ marginRight: 6 }} />
+                <Text style={styles.shareSessionBtnText}>Share Session</Text>
               </TouchableOpacity>
 
               <Text style={styles.modalSectionLabel}>Next Action Suggestions</Text>
@@ -1173,9 +1159,9 @@ const styles = StyleSheet.create({
   intentionBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(186, 117, 23, 0.06)',
+    backgroundColor: 'rgba(194, 168, 120, 0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.15)',
+    borderColor: 'rgba(194, 168, 120, 0.15)',
     padding: 14,
     borderRadius: 16,
     marginBottom: 16
@@ -1184,7 +1170,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 8,
-    backgroundColor: 'rgba(186, 117, 23, 0.12)',
+    backgroundColor: 'rgba(194, 168, 120, 0.12)',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12
@@ -1216,9 +1202,9 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(186, 117, 23, 0.08)',
+    backgroundColor: 'rgba(194, 168, 120, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.15)',
+    borderColor: 'rgba(194, 168, 120, 0.15)',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 14

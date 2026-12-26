@@ -13,8 +13,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
+import { showToast } from '../utils/toast';
 
 export default function OnboardingScreen({ user, onComplete }) {
   const [obStep, setObStep] = useState(1);
@@ -73,6 +75,7 @@ export default function OnboardingScreen({ user, onComplete }) {
     }
 
     if (!user) {
+      showToast(`Welcome to Planrova, ${obName.trim()}!`, 'success');
       if (onComplete) onComplete();
       return;
     }
@@ -81,17 +84,24 @@ export default function OnboardingScreen({ user, onComplete }) {
     const userId = user.uid;
 
     try {
+      const profilePayload = {
+        name: obName.trim(),
+        college: obCollege.trim(),
+        branch: obBranch.trim(),
+        semester: obSemester.trim(),
+        dailyStudyGoalHours: parseFloat(obStudyHours) || 4,
+        bio: obCollege.trim() ? `Student at ${obCollege.trim()}` : 'Student',
+        onboarded: true
+      };
+
+      // Cache locally FIRST so returning launches go straight to Home even offline
+      await AsyncStorage.setItem(`planrova_${userId}_user_profile`, JSON.stringify(profilePayload)).catch(() => {});
+      await AsyncStorage.setItem(`planrova_${userId}_onboarded`, 'true').catch(() => {});
+
       // 1. Profile
       await setDoc(doc(db, 'users', userId, 'appData', 'user_profile'), {
         id: 'user_profile',
-        value: JSON.stringify({
-          name: obName.trim(),
-          college: obCollege.trim(),
-          branch: obBranch.trim(),
-          semester: obSemester.trim(),
-          bio: `Student at ${obCollege.trim()}`,
-          onboarded: true
-        }),
+        value: JSON.stringify(profilePayload),
         updated_at: Date.now(),
         deleted: false
       }, { merge: true });
@@ -102,13 +112,14 @@ export default function OnboardingScreen({ user, onComplete }) {
         name: h.name,
         icon: h.icon,
         fire: 0,
-        logs: []
+        logs: [],
+        completionDates: []
       }));
       await setDoc(doc(db, 'users', userId, 'appData', 'user_habits'), {
         id: 'user_habits',
         value: JSON.stringify(selectedHabitsList.length > 0 ? selectedHabitsList : [
-          { id: '1', name: 'Drink 3L Water', icon: 'water-outline', fire: 0, logs: [] },
-          { id: '2', name: 'Read 10 Pages', icon: 'book-outline', fire: 0, logs: [] }
+          { id: '1', name: 'Drink 3L Water', icon: 'water-outline', fire: 0, logs: [], completionDates: [] },
+          { id: '2', name: 'Read 10 Pages', icon: 'book-outline', fire: 0, logs: [], completionDates: [] }
         ]),
         updated_at: Date.now(),
         deleted: false
@@ -159,6 +170,7 @@ export default function OnboardingScreen({ user, onComplete }) {
         deleted: false
       }, { merge: true });
 
+      showToast(`Welcome to Planrova, ${obName.trim()}!`, 'success');
       if (onComplete) onComplete();
     } catch (e) {
       console.error(e);
@@ -192,7 +204,7 @@ export default function OnboardingScreen({ user, onComplete }) {
                 style={styles.obInput}
                 value={obName}
                 onChangeText={setObName}
-                placeholder="e.g. Tanmay Sharma"
+                placeholder="e.g. Your name"
                 placeholderTextColor="#5A6070"
               />
             </View>
@@ -230,7 +242,16 @@ export default function OnboardingScreen({ user, onComplete }) {
               />
             </View>
 
-            <TouchableOpacity style={styles.obPrimaryBtn} onPress={() => handleOnboardingNext(2)}>
+            <TouchableOpacity
+              style={styles.obPrimaryBtn}
+              onPress={() => {
+                if (!obName.trim()) {
+                  Alert.alert('Required Field', 'Please enter your name before continuing.');
+                  return;
+                }
+                handleOnboardingNext(2);
+              }}
+            >
               <Text style={styles.obPrimaryBtnText}>Next: Choose Habits →</Text>
             </TouchableOpacity>
           </ScrollView>
@@ -318,7 +339,11 @@ export default function OnboardingScreen({ user, onComplete }) {
             </View>
 
             <View style={styles.obButtonRow}>
-              <TouchableOpacity style={styles.obSecondaryBtn} onPress={() => handleOnboardingNext(2)}>
+              <TouchableOpacity
+                style={[styles.obSecondaryBtn, isSubmitting && { opacity: 0.5 }]}
+                onPress={() => handleOnboardingNext(2)}
+                disabled={isSubmitting}
+              >
                 <Text style={styles.obSecondaryBtnText}>← Back</Text>
               </TouchableOpacity>
               <TouchableOpacity

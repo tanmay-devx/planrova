@@ -74,7 +74,9 @@ export default function ScheduleScreen() {
       const tasksCopy = [...tasks];
       
       habits.forEach(habit => {
-        const exists = tasksCopy.some(t => t.date === todayStr && t.title.toLowerCase() === habit.name.toLowerCase());
+        const exists = tasksCopy.some(
+          t => t.date === todayStr && (t.title || t.text || '').toLowerCase() === (habit.name || '').toLowerCase()
+        );
         if (!exists) {
           const habitTask = {
             id: 'task_h_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
@@ -102,7 +104,7 @@ export default function ScheduleScreen() {
   const [showAddEventModal, setShowAddEventModal] = useState(false);
   const [eventTitle, setEventTitle] = useState('');
   const [eventType, setEventType] = useState('exam'); // exam, internal, viva, holiday, fest
-  const [eventDate, setEventDate] = useState(new Date().toISOString().split('T')[0]);
+  const [eventDate, setEventDate] = useState(new Date().toLocaleDateString('en-CA'));
   
   // Timeline filter state
   const [selectedTimelineWeek, setSelectedTimelineWeek] = useState(0); // 0 means all
@@ -231,8 +233,8 @@ export default function ScheduleScreen() {
   };
 
   const handleTapRecommendation = (rec) => {
-    const tomorrowStr = new Date(Date.now() + 86400000).toISOString().split('T')[0];
-    const todayStr = new Date().toISOString().split('T')[0];
+    const tomorrowStr = new Date(Date.now() + 86400000).toLocaleDateString('en-CA');
+    const todayStr = new Date().toLocaleDateString('en-CA');
     const targetDate = rec.day === getTomorrowDayName() ? tomorrowStr : todayStr;
     setActiveDate(targetDate);
     setNewTaskText(`Revise ${rec.class}`);
@@ -280,7 +282,7 @@ export default function ScheduleScreen() {
     return (
       <TouchableOpacity 
         key={dayStr} 
-        style={[styles.dayCard, isToday && { borderLeftWidth: 3, borderLeftColor: '#C2A878', backgroundColor: 'rgba(186, 117, 23, 0.1)' }]}
+        style={[styles.dayCard, isToday && { borderLeftWidth: 3, borderLeftColor: '#C2A878', backgroundColor: 'rgba(194, 168, 120, 0.1)' }]}
         onPress={() => setActiveDate(dayStr)}
         activeOpacity={0.9}
       >
@@ -727,7 +729,7 @@ export default function ScheduleScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#C2A878']} tintColor="#C2A878" />}
         >
           {/* Date Selector Row */}
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, backgroundColor: '#181A20', padding: 12, borderRadius: 12 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, backgroundColor: '#171B22', padding: 12, borderRadius: 12 }}>
             <TouchableOpacity onPress={() => {
               const d = new Date(adaptivePlanDate);
               d.setDate(d.getDate() - 1);
@@ -790,7 +792,7 @@ export default function ScheduleScreen() {
             const dayBlocks = (scheduleBlocks || []).filter(b => b.date === adaptivePlanDate && !b.deleted).sort((a, b) => a.startTime.localeCompare(b.startTime));
             if (dayBlocks.length === 0) {
               return (
-                <View style={{ padding: 32, alignItems: 'center', backgroundColor: '#181A20', borderRadius: 16, borderWidth: 1, borderColor: '#2A2E39', borderStyle: 'dashed' }}>
+                <View style={{ padding: 32, alignItems: 'center', backgroundColor: '#171B22', borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', borderStyle: 'dashed' }}>
                   <Ionicons name="calendar-outline" size={40} color="#666" style={{ marginBottom: 12 }} />
                   <Text style={{ color: '#fff', fontWeight: '700', fontSize: 15, marginBottom: 6 }}>No Plan for this Day</Text>
                   <Text style={{ color: '#888', fontSize: 12, textAlign: 'center', lineHeight: 18 }}>
@@ -801,7 +803,7 @@ export default function ScheduleScreen() {
             }
 
             return dayBlocks.map((block, idx) => (
-              <View key={block.id || idx} style={{ backgroundColor: '#181A20', padding: 14, borderRadius: 12, marginBottom: 10, borderWidth: 1, borderColor: block.blockType === 'buffer' ? '#34D39944' : '#2A2E39', flexDirection: 'row', alignItems: 'center' }}>
+              <View key={block.id || idx} style={{ backgroundColor: '#171B22', padding: 14, borderRadius: 12, marginBottom: 10, borderWidth: 1, borderColor: block.blockType === 'buffer' ? '#34D39944' : 'rgba(255,255,255,0.08)', flexDirection: 'row', alignItems: 'center' }}>
                 <View style={{ minWidth: 85 }}>
                   <Text style={{ color: '#C2A878', fontWeight: '700', fontSize: 13 }}>{block.startTime}</Text>
                   <Text style={{ color: '#888', fontSize: 11 }}>{block.endTime}</Text>
@@ -846,10 +848,10 @@ export default function ScheduleScreen() {
             <Ionicons name="hourglass-outline" size={28} color="#C2A878" style={{ marginRight: 16 }} />
             <View style={{ flex: 1 }}>
               <Text style={styles.countdownText}>{weeksRemaining} Weeks Left</Text>
-              <Text style={styles.countdownSub}>Semester ends on {new Date(semesterDates.end).toLocaleDateString()}</Text>
+              <Text style={styles.countdownSub}>Semester ends on {semesterDates.end ? new Date(`${semesterDates.end}T00:00:00`).toLocaleDateString() : '—'}</Text>
               {semesterDates.examStart ? (
                 <Text style={[styles.countdownSub, { color: '#E11D48', marginTop: 2, fontFamily: 'PlusJakartaSans_700Bold' }]}>
-                  Exams: {new Date(semesterDates.examStart).toLocaleDateString()} — {new Date(semesterDates.examEnd).toLocaleDateString()}
+                  Exams: {new Date(`${semesterDates.examStart}T00:00:00`).toLocaleDateString()}{semesterDates.examEnd ? ` — ${new Date(`${semesterDates.examEnd}T00:00:00`).toLocaleDateString()}` : ''}
                 </Text>
               ) : null}
             </View>
@@ -1134,7 +1136,10 @@ export default function ScheduleScreen() {
                 <TouchableOpacity
                   style={[styles.primaryBtn, { backgroundColor: '#C2A878' }]}
                   onPress={() => {
-                    if (importUrl.trim()) runCalendarOcr();
+                    Alert.alert(
+                      'Upload PDF or Screenshot',
+                      'Direct URL fetching is not supported yet. Please download the calendar PDF or take a screenshot and import it using the buttons above.'
+                    );
                   }}
                 >
                   <Text style={[styles.primaryBtnText, { color: '#0F1115' }]}>Extract from URL</Text>
@@ -1143,7 +1148,7 @@ export default function ScheduleScreen() {
                 {/* AI Powered note (no key needed — handled server-side) */}
                 <View style={{ width: '100%', borderTopWidth: 1, borderColor: 'rgba(255,255,255,0.05)', marginTop: 8, paddingTop: 10 }}>
                   <Text style={{ fontFamily: 'PlusJakartaSans_500Medium', fontSize: 10, color: '#5A6070', textAlign: 'center' }}>
-                    ✦ Powered by Groq AI Vision · No setup needed
+                    AI Vision Scan · Automatic extraction
                   </Text>
                 </View>
               </View>
@@ -1160,7 +1165,7 @@ export default function ScheduleScreen() {
                     : scanError === 'rate_limited'
                     ? "Daily OCR scan limit reached. Please try again tomorrow."
                     : scanError === 'network_error'
-                    ? "Groq Connection Failed: SSL/Network certification issue. Please verify internet access."
+                    ? "Unable to reach the scan service. Please check your internet connection and try again."
                     : "Could not read image. Try again?"}
                 </Text>
                 <TouchableOpacity
@@ -1196,7 +1201,7 @@ export default function ScheduleScreen() {
                     {importStep >= 2 ? '✅' : '⏳'} Locating semester start & end dates...
                   </Text>
                   <Text style={[styles.scanStepLogText, importStep >= 3 && styles.scanStepLogTextActive]}>
-                    {importStep >= 3 ? '✅' : '⏳'} Mapping Vivias, Internals, Exams and Holidays...
+                    {importStep >= 3 ? '✅' : '⏳'} Mapping Vivas, Internals, Exams and Holidays...
                   </Text>
                   <Text style={[styles.scanStepLogText, importStep >= 4 && styles.scanStepLogTextActive]}>
                     {importStep >= 4 ? '✅' : '⏳'} Academic Calendar mapped!
@@ -1372,7 +1377,7 @@ export default function ScheduleScreen() {
                 style={[styles.modalActionBtn, { backgroundColor: '#C2A878' }]} 
                 onPress={() => setShowReviewModal(false)}
               >
-                <Text style={[styles.modalActionBtnText, { color: '#0F1115' }]}>Chalo, Next Week!</Text>
+                <Text style={[styles.modalActionBtnText, { color: '#0F1115' }]}>Next Week →</Text>
               </TouchableOpacity>
             </View>
           </ScrollView>
@@ -1383,7 +1388,7 @@ export default function ScheduleScreen() {
       {/* Adaptive Proposal Review Modal */}
       <Modal visible={showPlanProposalModal} transparent animationType="slide">
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', padding: 20 }}>
-          <View style={{ backgroundColor: '#181A20', borderRadius: 20, padding: 20, maxHeight: '85%', borderWidth: 1, borderColor: '#2A2E39' }}>
+          <View style={{ backgroundColor: '#171B22', borderRadius: 20, padding: 20, maxHeight: '85%', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
               <Text style={{ color: '#fff', fontWeight: '700', fontSize: 17 }}>✨ Proposed Daily Plan</Text>
               <TouchableOpacity onPress={() => setShowPlanProposalModal(false)}>
@@ -1424,7 +1429,7 @@ export default function ScheduleScreen() {
 
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <TouchableOpacity 
-                style={{ flex: 1, paddingVertical: 12, borderRadius: 10, backgroundColor: '#2A2E39', alignItems: 'center' }}
+                style={{ flex: 1, paddingVertical: 12, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center' }}
                 onPress={() => setShowPlanProposalModal(false)}
               >
                 <Text style={{ color: '#fff', fontWeight: '600' }}>Cancel</Text>
@@ -1482,9 +1487,8 @@ const styles = StyleSheet.create({
   container: { 
     flex: 1, 
     backgroundColor: '#0F1115',
-    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0
   },
-  scrollContent: { padding: 16, paddingBottom: 24 },
+  scrollContent: { padding: 16, paddingBottom: 96 },
   
   gridContainer: { flexDirection: 'row', gap: 12 },
   column: { flex: 1, gap: 12 },
@@ -1617,9 +1621,9 @@ const styles = StyleSheet.create({
     fontSize: 14
   },
   coachCard: {
-    backgroundColor: 'rgba(186, 117, 23, 0.08)',
+    backgroundColor: 'rgba(194, 168, 120, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.15)',
+    borderColor: 'rgba(194, 168, 120, 0.15)',
     borderRadius: 16,
     padding: 16,
     flexDirection: 'row',
@@ -1754,7 +1758,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#171B22',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.3)',
+    borderColor: 'rgba(194, 168, 120, 0.3)',
     borderRadius: 12,
     paddingVertical: 12
   },
@@ -1835,9 +1839,9 @@ const styles = StyleSheet.create({
   aiTipBanner: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: 'rgba(186, 117, 23, 0.08)',
+    backgroundColor: 'rgba(194, 168, 120, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.2)',
+    borderColor: 'rgba(194, 168, 120, 0.2)',
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 10
@@ -1987,7 +1991,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#0F1115',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23,0.25)',
+    borderColor: 'rgba(194, 168, 120,0.25)',
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -2049,7 +2053,7 @@ const styles = StyleSheet.create({
     fontSize: 12
   },
   emptyAddBtn: {
-    backgroundColor: 'rgba(186, 117, 23, 0.12)',
+    backgroundColor: 'rgba(194, 168, 120, 0.12)',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
@@ -2063,9 +2067,9 @@ const styles = StyleSheet.create({
   suggestionBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(186, 117, 23, 0.08)',
+    backgroundColor: 'rgba(194, 168, 120, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.15)',
+    borderColor: 'rgba(194, 168, 120, 0.15)',
     borderRadius: 16,
     padding: 12,
     marginBottom: 16,
@@ -2075,7 +2079,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: 'rgba(186, 117, 23, 0.15)',
+    backgroundColor: 'rgba(194, 168, 120, 0.15)',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10

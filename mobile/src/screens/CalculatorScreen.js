@@ -75,28 +75,72 @@ export default function CalculatorScreen() {
     }).start();
   };
 
+  // Safe chained arithmetic evaluator (no eval())
+  const evaluateBinary = (lhs, op, rhs) => {
+    const a = parseFloat(lhs);
+    const b = parseFloat(rhs);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN;
+    if (op === '+') return a + b;
+    if (op === '-') return a - b;
+    if (op === '*') return a * b;
+    if (op === '/') return b === 0 ? NaN : a / b;
+    return b;
+  };
+
   // Standard Calculator Logic
   const handleCalcPress = (value) => {
     if (value === 'C') {
       setDisplay('0');
       setEquation('');
     } else if (value === 'del') {
-      if (display.length > 1) {
+      if (display === 'Error') {
+        setDisplay('0');
+      } else if (display.length > 1) {
         setDisplay(display.slice(0, -1));
       } else {
         setDisplay('0');
       }
-    } else if (value === '=') {
-      try {
-        const result = eval(equation + display);
-        setDisplay(Number(result.toFixed(4)).toString());
-        setEquation('');
-      } catch (err) {
-        setDisplay('Error');
+    } else if (value === '%') {
+      const current = parseFloat(display);
+      if (Number.isFinite(current)) {
+        setDisplay(Number((current / 100).toFixed(6)).toString());
       }
-    } else if (['+', '-', '*', '/', '%'].includes(value)) {
-      setEquation(display + ' ' + value + ' ');
+    } else if (value === '=') {
+      if (!equation.trim()) return;
+      const parts = equation.trim().split(/\s+/);
+      if (parts.length < 2) return;
+      const result = evaluateBinary(parts[0], parts[1], display);
+      if (!Number.isFinite(result)) {
+        setDisplay('Error');
+      } else {
+        setDisplay(Number(result.toFixed(6)).toString());
+      }
+      setEquation('');
+    } else if (['+', '-', '*', '/'].includes(value)) {
+      if (display === 'Error') {
+        setDisplay('0');
+        setEquation('');
+        return;
+      }
+      const parts = equation.trim().split(/\s+/);
+      if (equation.trim() && parts.length === 2) {
+        const intermediate = evaluateBinary(parts[0], parts[1], display);
+        if (!Number.isFinite(intermediate)) {
+          setDisplay('Error');
+          setEquation('');
+          return;
+        }
+        setEquation(`${Number(intermediate.toFixed(6))} ${value} `);
+      } else {
+        setEquation(`${display} ${value} `);
+      }
       setDisplay('0');
+    } else if (value === '.') {
+      if (display === 'Error') {
+        setDisplay('0.');
+      } else if (!display.includes('.')) {
+        setDisplay(display + '.');
+      }
     } else {
       if (display === '0' || display === 'Error') {
         setDisplay(value);
@@ -648,9 +692,9 @@ const styles = StyleSheet.create({
     color: '#0F1115',
   },
   resultBox: {
-    backgroundColor: 'rgba(186, 117, 23, 0.08)',
+    backgroundColor: 'rgba(194, 168, 120, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.15)',
+    borderColor: 'rgba(194, 168, 120, 0.15)',
     borderRadius: 20,
     padding: 24,
     alignItems: 'center',

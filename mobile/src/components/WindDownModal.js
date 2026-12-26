@@ -12,6 +12,7 @@ import {
   Platform
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 
@@ -27,6 +28,7 @@ export default function WindDownModal({
   pomodoroStats = { roundsToday: 0 },
   expenses = []
 }) {
+  const insets = useSafeAreaInsets();
   const [step, setStep] = useState(1); // 1: Rating, 2: Carry-over, 3: Report Card, 4: Tomorrow preview, 5: Sleep nudge
   const [rating, setRating] = useState(0);
   const [isCarryingOver, setIsCarryingOver] = useState(false);
@@ -37,10 +39,10 @@ export default function WindDownModal({
   const slideAnim = useRef(new Animated.Value(20)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = new Date().toLocaleDateString('en-CA');
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = tomorrow.toISOString().split('T')[0];
+  const tomorrowStr = tomorrow.toLocaleDateString('en-CA');
   
   const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const tomorrowDayName = weekdays[tomorrow.getDay()];
@@ -65,9 +67,9 @@ export default function WindDownModal({
   }, [visible]);
 
   useEffect(() => {
-    if (step === 4) {
-      // Pulsing moon loop
-      Animated.loop(
+    let loop = null;
+    if (step === 5) {
+      loop = Animated.loop(
         Animated.sequence([
           Animated.timing(moonScale, {
             toValue: 1.1,
@@ -80,8 +82,12 @@ export default function WindDownModal({
             useNativeDriver: true
           })
         ])
-      ).start();
+      );
+      loop.start();
     }
+    return () => {
+      if (loop) loop.stop();
+    };
   }, [step]);
 
   const animateEntrance = () => {
@@ -168,7 +174,9 @@ export default function WindDownModal({
   const displayWaterCurrent = hydration?.water || 0;
 
   const totalHabitsCount = habits?.length || 0;
-  const completedHabitsCount = habits ? habits.filter(h => h.logs && h.logs.includes(todayStr)).length : 0;
+  const completedHabitsCount = habits
+    ? habits.filter(h => (h.completionDates || h.logs || []).includes(todayStr)).length
+    : 0;
 
   const totalSpentThisMonth = expenses ? expenses.reduce((sum, e) => sum + e.amount, 0) : 0;
   const budgetStatus = totalSpentThisMonth > 5000 ? 'Over Budget' : 'On Track';
@@ -223,7 +231,12 @@ export default function WindDownModal({
       <View style={styles.overlay}>
         <Animated.View style={[
           styles.container, 
-          { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }
+          {
+            opacity: fadeAnim,
+            transform: [{ translateY: slideAnim }],
+            paddingTop: Math.max(insets.top, 16) + 8,
+            paddingBottom: Math.max(insets.bottom, 16) + 8,
+          }
         ]}>
           
           {/* Header Close */}
@@ -261,8 +274,8 @@ export default function WindDownModal({
                     { value: 1, label: '😭 Sluggish / Low focus' },
                     { value: 2, label: '😔 Slow progress' },
                     { value: 3, label: '😐 Steady/Normal' },
-                    { value: 4, label: '🙂 Focused & checkouts' },
-                    { value: 5, label: '🤩 Unstoppable grinder!' }
+                    { value: 4, label: '🙂 Focused & checked off' },
+                    { value: 5, label: '🤩 Outstanding day!' }
                   ].map(option => (
                     <TouchableOpacity 
                       key={option.value}
@@ -500,7 +513,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase'
   },
   closeBtn: {
-    padding: 4
+    padding: 8
   },
   progressBarRow: {
     flexDirection: 'row',

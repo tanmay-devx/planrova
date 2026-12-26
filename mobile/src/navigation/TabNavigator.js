@@ -28,6 +28,7 @@ import { useFirestoreData } from '../hooks/useFirestoreData';
 import { calculateXPProgress, getLevelTitle } from '../utils/gamification';
 import { awardXP } from '../utils/xpManager';
 import QuickCaptureModal from '../components/QuickCapture/QuickCaptureModal';
+import { PressScale } from '../components/Motion';
 
 const Tab = createBottomTabNavigator();
 const { width } = Dimensions.get('window');
@@ -41,18 +42,23 @@ function SwipeWrapper({ children, navigation, route }) {
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (evt, gestureState) => {
-        // Smooth swipe recognition: triggers when horizontal movement is larger than vertical
-        // and exceeds a threshold (30px)
-        return Math.abs(gestureState.dx) > 30 && Math.abs(gestureState.dy) < 60 && Math.abs(gestureState.dx) > Math.abs(gestureState.dy);
+        // Strict horizontal swipe detection so inner horizontal ScrollViews (chips/pills/weeks) aren't hijacked
+        const isEdgeTouch = evt.nativeEvent.pageX < 40 || evt.nativeEvent.pageX > width - 40;
+        const absDx = Math.abs(gestureState.dx);
+        const absDy = Math.abs(gestureState.dy);
+        if (isEdgeTouch) {
+          return absDx > 24 && absDx > absDy * 1.5;
+        }
+        return absDx > 80 && absDy < 30 && absDx > absDy * 3;
       },
       onPanResponderRelease: (evt, gestureState) => {
-        if (gestureState.dx > 45) {
+        if (gestureState.dx > 60) {
           // Swipe Right -> Go to prev tab
           if (currentIndex > 0) {
             navigation.navigate(tabNames[currentIndex - 1]);
             Vibration.vibrate(25);
           }
-        } else if (gestureState.dx < -45) {
+        } else if (gestureState.dx < -60) {
           // Swipe Left -> Go to next tab
           if (currentIndex < tabNames.length - 1) {
             navigation.navigate(tabNames[currentIndex + 1]);
@@ -158,7 +164,7 @@ export default function TabNavigator() {
 
   const handleUniversalCapture = ({ type, text, date }) => {
     const now = Date.now();
-    const dateStr = date ? date.split('T')[0] : new Date().toISOString().split('T')[0];
+    const dateStr = date ? date.split('T')[0] : new Date().toLocaleDateString('en-CA');
 
     if (type === 'expense') {
       const amtMatch = text.match(/\b\d+(?:\.\d{1,2})?\b/);
@@ -290,7 +296,7 @@ export default function TabNavigator() {
                     borderRadius: 15,
                   },
                   focused && {
-                    backgroundColor: 'rgba(186, 117, 23, 0.15)',
+                    backgroundColor: 'rgba(194, 168, 120, 0.15)',
                   }
                 ]}
               >
@@ -298,19 +304,28 @@ export default function TabNavigator() {
               </View>
             );
           },
-          tabBarLabel: ({ focused, color }) => (
+          tabBarLabel: ({ focused, color }) => {
+            const labelMap = {
+              Home: 'Home',
+              Habits: 'Habits',
+              Notes: 'Study',
+              Timer: 'Focus',
+              Schedule: 'Schedule'
+            };
+            return (
             <Text 
               style={{
                 fontFamily: focused ? 'PlusJakartaSans_700Bold' : 'PlusJakartaSans_600SemiBold',
-                fontSize: focused ? 10.5 : 9,
+                fontSize: focused ? 10.5 : 9.5,
                 color: color,
                 marginTop: 2,
                 marginBottom: Platform.OS === 'ios' ? 0 : 4,
               }}
             >
-              {route.name}
+              {labelMap[route.name] || route.name}
             </Text>
-          )
+            );
+          }
         })}
       >
         <Tab.Screen name="Home">
@@ -351,13 +366,15 @@ export default function TabNavigator() {
       </Tab.Navigator>
 
       {/* Floating Action Button (FAB) */}
-      <TouchableOpacity 
-        style={styles.fab} 
+      <PressScale
+        style={styles.fab}
+        scaleTo={0.9}
         onPress={() => setShowQuickAdd(true)}
-        activeOpacity={0.8}
+        accessibilityRole="button"
+        accessibilityLabel="Quick capture"
       >
         <Ionicons name="add" size={28} color="#0F1115" />
-      </TouchableOpacity>
+      </PressScale>
 
       {/* Universal Quick Capture Modal */}
       <QuickCaptureModal
@@ -398,7 +415,7 @@ export default function TabNavigator() {
 
             <Ionicons name="trophy" size={72} color="#C2A878" style={styles.trophyIcon} />
             <Text style={styles.levelUpTitle}>LEVEL UP!</Text>
-            <Text style={styles.levelUpSubtitle}>Congratulations Grinder!</Text>
+            <Text style={styles.levelUpSubtitle}>New milestone unlocked</Text>
             
             <View style={styles.levelCircle}>
               <Text style={styles.levelCircleText}>{gamification.level}</Text>
@@ -431,7 +448,7 @@ const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
     right: 20,
-    bottom: 80,
+    bottom: Platform.OS === 'ios' ? 98 : 84,
     width: 56,
     height: 56,
     borderRadius: 28,
@@ -537,7 +554,7 @@ const styles = StyleSheet.create({
     width: width * 0.85,
     backgroundColor: '#171B22',
     borderWidth: 1.5,
-    borderColor: 'rgba(186, 117, 23, 0.25)',
+    borderColor: 'rgba(194, 168, 120, 0.25)',
     borderRadius: 28,
     padding: 32,
     alignItems: 'center',
@@ -572,7 +589,7 @@ const styles = StyleSheet.create({
     width: 90,
     height: 90,
     borderRadius: 45,
-    backgroundColor: 'rgba(186, 117, 23, 0.1)',
+    backgroundColor: 'rgba(194, 168, 120, 0.1)',
     borderWidth: 2,
     borderColor: '#C2A878',
     justifyContent: 'center',

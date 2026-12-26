@@ -13,6 +13,7 @@ import {
   Alert, 
   Dimensions, 
   Platform,
+  KeyboardAvoidingView,
   Easing,
   StatusBar,
   RefreshControl,
@@ -30,7 +31,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as Notifications from 'expo-notifications';
 import { requestNotificationPermission } from '../utils/notifications';
 import { Accelerometer, Pedometer } from 'expo-sensors';
-import { useRoute } from '@react-navigation/native';
+import { useRoute, useNavigation } from '@react-navigation/native';
+import { showToast } from '../utils/toast';
 
 const { width, height } = Dimensions.get('window');
 const { AlarmModule } = NativeModules;
@@ -59,6 +61,7 @@ const MOTIVATIONAL_SENTENCES = [
 
 export default function AlarmScreen() {
   const route = useRoute();
+  const navigation = useNavigation();
   const userId = auth.currentUser ? auth.currentUser.uid : 'guest';
   const [activeTab, setActiveTab] = useState('alarm'); // 'alarm' or 'sleep'
 
@@ -146,9 +149,22 @@ export default function AlarmScreen() {
     canBackgroundStartMiui: true
   });
 
-  // Native alarm diagnostics state
+  // Native alarm diagnostics & reliability state
   const [alarmDiag, setAlarmDiag] = useState(null);
+  const [keepAliveEnabled, setKeepAliveEnabled] = useState(true);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [showDiagLogs, setShowDiagLogs] = useState(false);
+  const gamificationRef = useRef(gamification);
+  const userIdRef = useRef(userId);
+  const completedMissionRef = useRef(false);
+
+  useEffect(() => {
+    gamificationRef.current = gamification;
+  }, [gamification]);
+
+  useEffect(() => {
+    userIdRef.current = userId;
+  }, [userId]);
 
   const checkNativePermissions = async () => {
     if (Platform.OS === 'android' && AlarmModule) {
@@ -158,15 +174,20 @@ export default function AlarmScreen() {
         if (AlarmModule.getDiagnostics) {
           const diag = await AlarmModule.getDiagnostics();
           setAlarmDiag(diag);
+          if (typeof diag?.keepAliveEnabled === 'boolean') {
+            setKeepAliveEnabled(diag.keepAliveEnabled);
+          }
         }
         if (AlarmModule.consumePendingXpDelta) {
           const delta = await AlarmModule.consumePendingXpDelta();
-          if (delta && delta !== 0 && userId !== 'guest') {
+          const currentUserId = userIdRef.current;
+          const currentGamification = gamificationRef.current || { level: 1, xp: 0 };
+          if (delta && delta !== 0 && currentUserId !== 'guest') {
             if (delta > 0) {
-              awardXP(userId, gamification, delta, 'Completed native alarm mission').then(setGamification);
+              awardXP(currentUserId, currentGamification, delta, 'Completed native alarm mission').then(setGamification);
             } else {
-              let newXp = gamification.xp + delta;
-              let newLvl = gamification.level;
+              let newXp = (currentGamification.xp || 0) + delta;
+              let newLvl = currentGamification.level || 1;
               if (newXp < 0) {
                 if (newLvl > 1) {
                   newLvl -= 1;
@@ -183,6 +204,18 @@ export default function AlarmScreen() {
       } catch (e) {
         console.warn('[AlarmScreen] Error checking native permissions:', e);
       }
+    }
+  };
+
+  const handleToggleKeepAlive = async (val) => {
+    setKeepAliveEnabled(val);
+    if (Platform.OS !== 'android' || !AlarmModule?.setKeepAliveEnabled) return;
+    try {
+      await AlarmModule.setKeepAliveEnabled(val);
+      await checkNativePermissions();
+    } catch (e) {
+      setKeepAliveEnabled(!val);
+      Alert.alert('Keep-Alive Update Failed', String(e?.message || e));
     }
   };
 
@@ -288,6 +321,9 @@ export default function AlarmScreen() {
         if (AlarmModule.getDiagnostics) {
           const diag = await AlarmModule.getDiagnostics();
           setAlarmDiag(diag);
+          if (typeof diag?.keepAliveEnabled === 'boolean') {
+            setKeepAliveEnabled(diag.keepAliveEnabled);
+          }
         }
       } catch (e) {
         console.error('[AlarmScreen] Failed to save alarms natively:', e);
@@ -534,7 +570,7 @@ export default function AlarmScreen() {
   // Re-schedule notifications whenever alarm list or legacy wake alarm changes
   useEffect(() => {
     scheduleAlarmNotifications(alarmsList, alarms);
-  }, [alarmsList, alarms.wakeTime, alarms.wakeEnabled, alarms.wakeMission]);
+  }, [alarmsList, alarms.wakeTime, alarms.wakeEnabled, alarms.wakeMission, alarms.wakeRingtone]);
 
   // Re-schedule routine notifications whenever routine configs change
   useEffect(() => {
@@ -573,33 +609,27 @@ export default function AlarmScreen() {
   const HOURS = Array.from({ length: 24 }, (_, i) => i.toString().padStart(2, '0'));
   const MINUTES = Array.from({ length: 60 }, (_, i) => i.toString().padStart(2, '0'));
 
-  useEffect(() => {
-    if (showEditModal) {
-      setTimeout(() => {
-        const h = parseInt(editTimeHour) || 0;
-        const m = parseInt(editTimeMin) || 0;
-        if (hourScrollRef.current) {
-          hourScrollRef.current.scrollTo({ y: h * 60, animated: false });
-        }
-        if (minScrollRef.current) {
-          minScrollRef.current.scrollTo({ y: m * 60, animated: false });
-        }
-      }, 100);
+  const syncPickerToCurrentTime = () => {
+    const h = parseInt(editTimeHour, 10) || 0;
+    const m = parseInt(editTimeMin, 10) || 0;
+    if (hourScrollRef.current) {
+      hourScrollRef.current.scrollTo({ y: h * 60, animated: false });
     }
-  }, [showEditModal]);
+    if (minScrollRef.current) {
+      minScrollRef.current.scrollTo({ y: m * 60, animated: false });
+    }
+  };
 
   const handleHourScrollEnd = (event) => {
     const y = event.nativeEvent.contentOffset.y;
-    const index = Math.round(y / 60);
-    const clampedIndex = Math.max(0, Math.min(index, 23));
-    setEditTimeHour(clampedIndex.toString().padStart(2, '0'));
+    const index = Math.max(0, Math.min(Math.round(y / 60), 23));
+    setEditTimeHour(index.toString().padStart(2, '0'));
   };
 
   const handleMinScrollEnd = (event) => {
     const y = event.nativeEvent.contentOffset.y;
-    const index = Math.round(y / 60);
-    const clampedIndex = Math.max(0, Math.min(index, 59));
-    setEditTimeMin(clampedIndex.toString().padStart(2, '0'));
+    const index = Math.max(0, Math.min(Math.round(y / 60), 59));
+    setEditTimeMin(index.toString().padStart(2, '0'));
   };
 
   const selectHourIndex = (index) => {
@@ -803,11 +833,7 @@ export default function AlarmScreen() {
     setEditTimeMin(m || '00');
     setEditMission(alarm.mission || 'none');
     setEditDays(alarm.days || []);
-    setEditRingtone(alarm.ringtone || {
-      type: 'default',
-      name: 'Default Beep (Mixkit)',
-      uri: 'https://assets.mixkit.co/active_storage/sfx/2869/2869-600.wav'
-    });
+    setEditRingtone(alarm.ringtone || BUILT_IN_SOUNDS[0]);
     setShowEditModal(true);
   };
 
@@ -867,7 +893,7 @@ export default function AlarmScreen() {
         ...alarms,
         waterTimes: times
       });
-      Alert.alert("Water Reminder Saved 🎉", `Hydration scheduled for: ${times.join(', ')}.`);
+      showToast(`Water reminder saved (${times.join(', ')})`, 'success');
     } else if (selectedRoutine === 'meal') {
       const validateTime = (t) => /^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/.test(t);
       if (!validateTime(routineBreakfastTime) || !validateTime(routineLunchTime) || !validateTime(routineDinnerTime)) {
@@ -880,7 +906,7 @@ export default function AlarmScreen() {
         mealLunch: routineLunchTime,
         mealDinner: routineDinnerTime
       });
-      Alert.alert("Meal Times Saved 🎉", "Breakfast, lunch, and dinner reminder schedules updated.");
+      showToast('Meal reminder times updated', 'success');
     } else if (selectedRoutine === 'medication') {
       if (!/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/.test(routineMedsTime)) {
         Alert.alert("Invalid Time", "Medication time must be in 24-hour format (e.g., 21:30).");
@@ -896,7 +922,7 @@ export default function AlarmScreen() {
         medicationName: routineMedsName,
         medicationDose: routineMedsDose
       });
-      Alert.alert("Vitamins Reminder Saved 🎉", `Vitamins schedule set for ${routineMedsTime}.`);
+      showToast(`Vitamins reminder set for ${routineMedsTime}`, 'success');
     }
     setShowRoutineModal(false);
   };
@@ -1261,9 +1287,6 @@ export default function AlarmScreen() {
     setShakeCount(prev => {
       const next = prev + 1;
       Vibration.vibrate(30);
-      if (next >= targetShakes) {
-        completeAlarmSuccess();
-      }
       return next;
     });
   };
@@ -1271,7 +1294,8 @@ export default function AlarmScreen() {
   // Typing validator
   const handleTypingTextChange = (txt) => {
     setTypingInput(txt);
-    if (txt.trim() === typingQuote.trim()) {
+    if (txt.trim() === typingQuote.trim() && typingQuote.trim().length > 0 && !completedMissionRef.current) {
+      completedMissionRef.current = true;
       completeAlarmSuccess();
     }
   };
@@ -1281,12 +1305,22 @@ export default function AlarmScreen() {
     setWalkSteps(prev => {
       const next = prev + 1;
       Vibration.vibrate(40);
-      if (next >= targetSteps) {
-        completeAlarmSuccess();
-      }
       return next;
     });
   };
+
+  // Trigger mission completion cleanly outside React state updaters (prevents double XP)
+  useEffect(() => {
+    if (!showRingingModal) {
+      completedMissionRef.current = false;
+      return;
+    }
+    if (completedMissionRef.current) return;
+    if (shakeCount >= targetShakes || walkSteps >= targetSteps) {
+      completedMissionRef.current = true;
+      completeAlarmSuccess();
+    }
+  }, [shakeCount, walkSteps, showRingingModal, targetShakes, targetSteps]);
 
   const completeAlarmSuccess = () => {
     setShowRingingModal(false);
@@ -1296,7 +1330,7 @@ export default function AlarmScreen() {
     awardXP(userId, gamification, 20, 'Silenced wake-up alarm').then(setGamification);
     
     Vibration.vibrate([0, 100, 50, 150]);
-    Alert.alert("Alarm Silenced! ☀️", "Awesome job completing your wake-up mission! Awarded +20 XP. Have a productive day ahead!");
+    showToast('Alarm silenced! +20 XP', 'success');
   };
 
   const handleSnooze = () => {
@@ -1329,20 +1363,6 @@ export default function AlarmScreen() {
     }, 120000);
   };
 
-  const adjustHour = (amt) => {
-    let h = parseInt(editTimeHour) + amt;
-    if (h > 23) h = 0;
-    if (h < 0) h = 23;
-    setEditTimeHour(h.toString().padStart(2, '0'));
-  };
-
-  const adjustMin = (amt) => {
-    let m = parseInt(editTimeMin) + amt;
-    if (m > 59) m = 0;
-    if (m < 0) m = 59;
-    setEditTimeMin(m.toString().padStart(2, '0'));
-  };
-
   const handleSaveAlarm = () => {
     const h = parseInt(editTimeHour);
     const m = parseInt(editTimeMin);
@@ -1360,7 +1380,7 @@ export default function AlarmScreen() {
         wakeMission: editMission,
         wakeRingtone: editRingtone
       });
-      Alert.alert("Wake Up Alarm Saved 🎉", `Hero Wake Up alarm set to ring at ${timeStr}.`);
+      showToast(`Wake-up alarm saved for ${timeStr}`, 'success');
     } else if (editingAlarm) {
       const updated = alarmsList.map(a => a.id === editingAlarm.id ? {
         ...a,
@@ -1370,7 +1390,7 @@ export default function AlarmScreen() {
         ringtone: editRingtone
       } : a);
       setAlarmsList(updated);
-      Alert.alert("Alarm Updated 🎉", `Alarm updated to ring at ${timeStr}.`);
+      showToast(`Alarm updated to ${timeStr}`, 'success');
     } else {
       const newAlarm = {
         id: Date.now().toString(),
@@ -1381,7 +1401,7 @@ export default function AlarmScreen() {
         ringtone: editRingtone
       };
       setAlarmsList([...alarmsList, newAlarm]);
-      Alert.alert("Alarm Set 🎉", `New alarm added for ${timeStr}.`);
+      showToast(`Alarm set for ${timeStr}`, 'success');
     }
     
     stopRingtonePreview();
@@ -1481,7 +1501,7 @@ export default function AlarmScreen() {
 
       // Calculate Sleep cycles (ideal 90 mins = 1.5h chunks)
       const numCycles = parseFloat((sleepHours / 1.5).toFixed(1));
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = new Date().toLocaleDateString('en-CA');
 
       const newLog = {
         date: todayStr,
@@ -1499,10 +1519,7 @@ export default function AlarmScreen() {
       awardXP(userId, gamification, 15, 'Logged sleep session').then(setGamification);
 
       Vibration.vibrate(40);
-      Alert.alert(
-        "Sleep Logged!", 
-        `You slept ${sleepHours}h (${numCycles} sleep cycles). Rating: ${sleepRatingInput}/5 stars. +15 XP!`
-      );
+      showToast(`Sleep logged: ${sleepHours}h (${numCycles} cycles) • +15 XP`, 'success', 3200);
     } catch (e) {
       Alert.alert("Invalid Inputs", "Please verify bedtime and waketime are in valid 24h format (HH:MM).");
     }
@@ -1519,7 +1536,7 @@ export default function AlarmScreen() {
   const isExamTomorrow = () => {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
-    const tomorrowStr = tomorrow.toISOString().split('T')[0];
+    const tomorrowStr = tomorrow.toLocaleDateString('en-CA');
     
     return semesterEvents.some(evt => evt.type === 'exam' && evt.date === tomorrowStr);
   };
@@ -1527,7 +1544,7 @@ export default function AlarmScreen() {
   const ringingMission = activeRingingAlarm ? (activeRingingAlarm.mission || 'none') : (alarms.wakeMission || 'none');
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
       <StatusBar barStyle="light-content" backgroundColor="#0F1115" />
       <ScrollView 
         contentContainerStyle={styles.scroll}
@@ -1544,7 +1561,13 @@ export default function AlarmScreen() {
         {/* Alarms Header */}
         <View style={styles.alarmsHeaderRow}>
           <Text style={styles.alarmsHeaderTitle}>Alarms</Text>
-          <TouchableOpacity style={styles.bellIconContainer} activeOpacity={0.8}>
+          <TouchableOpacity
+            style={styles.bellIconContainer}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Open Quiet Hours & Reminders"
+            onPress={() => navigation.navigate('NotificationCenterWorkspace')}
+          >
             <Ionicons name="notifications-outline" size={20} color="#F3F1EC" />
           </TouchableOpacity>
         </View>
@@ -1684,118 +1707,6 @@ export default function AlarmScreen() {
           </View>
         )}
 
-        {Platform.OS === 'android' &&
-          permissionStatus.canScheduleExactAlarms &&
-          permissionStatus.areNotificationsEnabled &&
-          permissionStatus.isIgnoringBatteryOptimizations &&
-          permissionStatus.canDrawOverlays &&
-          permissionStatus.canUseFullScreenIntent &&
-          permissionStatus.canShowOnLockScreenMiui &&
-          permissionStatus.canBackgroundStartMiui && (
-          <View style={[styles.oemSettingsTipContainer, { marginBottom: 16 }]}>
-            <Text style={styles.oemSettingsTipText}>
-              ✅ Core alarm permissions granted. On Xiaomi/Oppo/Realme/Vivo phones, verify Autostart & Lockscreen pop-up stay enabled so cleared alarms pop up full-screen:
-            </Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
-              <TouchableOpacity 
-                style={styles.oemSettingsBtn}
-                onPress={() => AlarmModule.requestAutostartPermission()}
-              >
-                <Text style={styles.oemSettingsBtnText}>Autostart Settings 🚀</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={styles.oemSettingsBtn}
-                onPress={() => AlarmModule.requestFullScreenIntentPermission()}
-              >
-                <Text style={styles.oemSettingsBtnText}>Full-Screen Alerts 📱</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={styles.oemSettingsBtn}
-                onPress={() => AlarmModule.requestMiuiPermission()}
-              >
-                <Text style={styles.oemSettingsBtnText}>Other Permissions 🛡️</Text>
-              </TouchableOpacity>
-            </View>
-            {alarmDiag?.manufacturer && ['realme', 'oppo', 'oneplus'].some(b => alarmDiag.manufacturer.toLowerCase().includes(b)) && (
-              <Text style={[styles.oemSettingsTipText, { marginTop: 8, color: '#E8CFA0' }]}>
-                Realme / Oppo / ColorOS 14 steps:{'\n'}
-                1. Tap Autostart Settings → Battery usage → turn ON "Allow auto-launch" AND "Allow background activity".{'\n'}
-                2. In Recent Apps, tap the menu on Planrova → select "Lock" (stops ColorOS Athena from force-stopping alarms).{'\n'}
-                3. Settings → Battery → turn OFF "Sleep standby optimization".
-              </Text>
-            )}
-          </View>
-        )}
-
-        {Platform.OS === 'android' && (
-          <View style={[styles.oemSettingsTipContainer, { marginBottom: 16 }]}>
-            <Text style={[styles.oemSettingsTipText, { fontWeight: '700', color: '#F3F1EC' }]}>
-              {AlarmModule
-                ? `🟢 Native Alarm Engine Active (Pure Kotlin Lock-Screen UI)`
-                : `🔴 Native AlarmModule Missing — alarms cannot wake closed app`}
-            </Text>
-            {alarmDiag && (
-              <View style={{ marginTop: 4, gap: 2 }}>
-                <Text style={styles.oemSettingsTipText}>
-                  OS Next Alarm: {alarmDiag.osNextAlarm || 'NONE'}
-                </Text>
-                <Text style={styles.oemSettingsTipText}>
-                  Scheduler: {alarmDiag.lastScheduleSummary || '—'}
-                </Text>
-                <Text style={styles.oemSettingsTipText}>
-                  Keep-Alive Service: {alarmDiag.keepAliveRunning ? '🟢 Running (:alarm)' : '⚪ Stopped'}
-                </Text>
-                <Text style={styles.oemSettingsTipText}>
-                  Device: {alarmDiag.manufacturer} {alarmDiag.model} (Android {alarmDiag.androidRelease})
-                </Text>
-              </View>
-            )}
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-              <TouchableOpacity
-                style={[styles.oemSettingsBtn, { backgroundColor: '#C2A878', borderColor: '#C2A878' }]}
-                onPress={handleTestKilledAlarm}
-              >
-                <Text style={[styles.oemSettingsBtnText, { color: '#0F1115' }]}>Test Killed Alarm (10s) ⏰</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.oemSettingsBtn}
-                onPress={() => {
-                  checkNativePermissions();
-                  setShowDiagLogs(prev => !prev);
-                }}
-              >
-                <Text style={styles.oemSettingsBtnText}>{showDiagLogs ? 'Hide Logs' : 'View Alarm Logs'}</Text>
-              </TouchableOpacity>
-              {showDiagLogs && AlarmModule?.clearDiagnostics && (
-                <TouchableOpacity
-                  style={styles.oemSettingsBtn}
-                  onPress={async () => {
-                    await AlarmModule.clearDiagnostics();
-                    checkNativePermissions();
-                  }}
-                >
-                  <Text style={styles.oemSettingsBtnText}>Clear Logs</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-            {showDiagLogs && (
-              <View style={{ marginTop: 8, backgroundColor: '#0F1115', borderRadius: 10, padding: 10, maxHeight: 180 }}>
-                <ScrollView nestedScrollEnabled>
-                  {alarmDiag?.logs?.length ? (
-                    alarmDiag.logs.map((line, i) => (
-                      <Text key={i} style={{ color: '#A3ACB9', fontSize: 10, marginBottom: 4 }}>
-                        {line}
-                      </Text>
-                    ))
-                  ) : (
-                    <Text style={{ color: '#5A6070', fontSize: 10 }}>No alarm events recorded yet.</Text>
-                  )}
-                </ScrollView>
-              </View>
-            )}
-          </View>
-        )}
-
         {/* Tab Segment Controls */}
         <View style={styles.segmentedContainer}>
           <TouchableOpacity
@@ -1839,7 +1750,7 @@ export default function AlarmScreen() {
                 <Switch 
                   value={alarms.wakeEnabled}
                   onValueChange={(val) => setAlarms({ ...alarms, wakeEnabled: val })}
-                  trackColor={{ false: '#0F1115', true: 'rgba(186, 117, 23, 0.4)' }}
+                  trackColor={{ false: '#0F1115', true: 'rgba(194, 168, 120, 0.4)' }}
                   thumbColor={alarms.wakeEnabled ? '#C2A878' : '#8B92A0'}
                 />
               </View>
@@ -1895,12 +1806,16 @@ export default function AlarmScreen() {
                           <Text style={[styles.otherAlarmAmPm, { fontSize: 13, fontFamily: 'PlusJakartaSans_700Bold', color: '#F3F1EC', marginLeft: 2 }]}>{formatted.ampm}</Text>
                         </View>
                         <View style={styles.otherAlarmDescRow}>
-                          <Text style={styles.otherAlarmDesc}>{alarm.mission === 'none' ? 'Morning Run' : `Mission: ${alarm.mission.toUpperCase()}`}</Text>
+                          <Text style={styles.otherAlarmDesc}>
+                            {!alarm.mission || alarm.mission === 'none'
+                              ? 'Standard Alarm'
+                              : `Mission: ${String(alarm.mission).toUpperCase()}`}
+                          </Text>
                           <View style={styles.otherAlarmBadge}>
                             <Text style={styles.otherAlarmBadgeText}>
                               {alarm.days && alarm.days.length > 0
                                 ? (alarm.days.length === 7 ? 'Daily' : alarm.days.join(', '))
-                                : 'Daily'}
+                                : 'Once'}
                             </Text>
                           </View>
                         </View>
@@ -1908,7 +1823,7 @@ export default function AlarmScreen() {
                       <Switch 
                         value={alarm.enabled}
                         onValueChange={(val) => toggleAlarmStatus(alarm.id, val)}
-                        trackColor={{ false: '#0F1115', true: 'rgba(186, 117, 23, 0.4)' }}
+                        trackColor={{ false: '#0F1115', true: 'rgba(194, 168, 120, 0.4)' }}
                         thumbColor={alarm.enabled ? '#C2A878' : '#8B92A0'}
                       />
                     </TouchableOpacity>
@@ -1938,7 +1853,7 @@ export default function AlarmScreen() {
                 <Switch 
                   value={alarms.waterEnabled}
                   onValueChange={(val) => setAlarms({ ...alarms, waterEnabled: val })}
-                  trackColor={{ false: '#0F1115', true: 'rgba(186, 117, 23, 0.4)' }}
+                  trackColor={{ false: '#0F1115', true: 'rgba(194, 168, 120, 0.4)' }}
                   thumbColor={alarms.waterEnabled ? '#C2A878' : '#8B92A0'}
                 />
               </View>
@@ -1961,7 +1876,7 @@ export default function AlarmScreen() {
                 <Switch 
                   value={alarms.mealsEnabled}
                   onValueChange={(val) => setAlarms({ ...alarms, mealsEnabled: val })}
-                  trackColor={{ false: '#0F1115', true: 'rgba(186, 117, 23, 0.4)' }}
+                  trackColor={{ false: '#0F1115', true: 'rgba(194, 168, 120, 0.4)' }}
                   thumbColor={alarms.mealsEnabled ? '#C2A878' : '#8B92A0'}
                 />
               </View>
@@ -1984,7 +1899,7 @@ export default function AlarmScreen() {
                 <Switch 
                   value={alarms.medicationEnabled}
                   onValueChange={(val) => setAlarms({ ...alarms, medicationEnabled: val })}
-                  trackColor={{ false: '#0F1115', true: 'rgba(186, 117, 23, 0.4)' }}
+                  trackColor={{ false: '#0F1115', true: 'rgba(194, 168, 120, 0.4)' }}
                   thumbColor={alarms.medicationEnabled ? '#C2A878' : '#8B92A0'}
                 />
               </View>
@@ -2000,16 +1915,150 @@ export default function AlarmScreen() {
                 setEditTimeMin('00');
                 setEditMission('none');
                 setEditDays(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
-                setEditRingtone({
-                  type: 'default',
-                  name: 'Default Beep (Mixkit)',
-                  uri: 'https://assets.mixkit.co/active_storage/sfx/2869/2869-600.wav'
-                });
+                setEditRingtone(BUILT_IN_SOUNDS[0]);
                 setShowEditModal(true);
               }}
             >
               <Text style={styles.addAlarmBtnText}>+ Add Alarm</Text>
             </TouchableOpacity>
+
+            {/* Alarm Reliability & Hidden Diagnostics (Android) */}
+            {Platform.OS === 'android' && AlarmModule && (
+              <View style={styles.reliabilityCard}>
+                <View style={styles.reliabilityToggleRow}>
+                  <View style={styles.routineIconContainer}>
+                    <Ionicons name="shield-checkmark-outline" size={18} color="#C2A878" />
+                  </View>
+                  <View style={styles.routineTextContainer}>
+                    <Text style={styles.routineTitleText}>Keep-Alive Mode</Text>
+                    <Text style={styles.routineDescText}>
+                      {keepAliveEnabled
+                        ? 'Keeps alarms reliable when closed from Recents (minimized silent notification). Recommended for Realme, Oppo, Xiaomi & Vivo.'
+                        : 'Uses standard Android AlarmManager only. Turn on if alarms miss when swiped away.'}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={keepAliveEnabled}
+                    onValueChange={handleToggleKeepAlive}
+                    trackColor={{ false: '#0F1115', true: 'rgba(194, 168, 120, 0.4)' }}
+                    thumbColor={keepAliveEnabled ? '#C2A878' : '#8B92A0'}
+                  />
+                </View>
+
+                <TouchableOpacity
+                  style={styles.diagnosticsToggleBtn}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    const next = !showDiagnostics;
+                    setShowDiagnostics(next);
+                    if (next) checkNativePermissions();
+                  }}
+                >
+                  <Text style={styles.diagnosticsToggleText}>Troubleshooting & Diagnostics</Text>
+                  <Ionicons
+                    name={showDiagnostics ? 'chevron-up' : 'chevron-down'}
+                    size={16}
+                    color="#8B92A0"
+                  />
+                </TouchableOpacity>
+
+                {showDiagnostics && (
+                  <View style={styles.diagnosticsBody}>
+                    <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                      <TouchableOpacity
+                        style={styles.oemSettingsBtn}
+                        onPress={() => AlarmModule.requestAutostartPermission()}
+                      >
+                        <Text style={styles.oemSettingsBtnText}>Autostart Settings</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.oemSettingsBtn}
+                        onPress={() => AlarmModule.requestFullScreenIntentPermission()}
+                      >
+                        <Text style={styles.oemSettingsBtnText}>Full-Screen Alerts</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.oemSettingsBtn}
+                        onPress={() => AlarmModule.requestMiuiPermission()}
+                      >
+                        <Text style={styles.oemSettingsBtnText}>Other Permissions</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {alarmDiag?.manufacturer && ['realme', 'oppo', 'oneplus'].some(b => alarmDiag.manufacturer.toLowerCase().includes(b)) && (
+                      <Text style={[styles.oemSettingsTipText, { color: '#E8CFA0' }]}>
+                        Realme / Oppo / ColorOS 14 tips:{'\n'}
+                        1. Autostart Settings → Battery usage → enable "Allow auto-launch" & "Allow background activity".{'\n'}
+                        2. Recent Apps → menu on Planrova → "Lock".{'\n'}
+                        3. Settings → Battery → turn OFF "Sleep standby optimization".
+                      </Text>
+                    )}
+
+                    {alarmDiag && (
+                      <View style={styles.diagMetaBox}>
+                        <Text style={styles.diagMetaText}>
+                          OS Next Alarm: {alarmDiag.osNextAlarm || 'NONE'}
+                        </Text>
+                        <Text style={styles.diagMetaText}>
+                          Scheduler: {alarmDiag.lastScheduleSummary || '—'}
+                        </Text>
+                        <Text style={styles.diagMetaText}>
+                          Keep-Alive Service: {alarmDiag.keepAliveRunning ? 'Running (:alarm)' : keepAliveEnabled ? 'Idle (starts with active alarm)' : 'Disabled'}
+                        </Text>
+                        <Text style={styles.diagMetaText}>
+                          Device: {alarmDiag.manufacturer} {alarmDiag.model} (Android {alarmDiag.androidRelease})
+                        </Text>
+                      </View>
+                    )}
+
+                    <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                      <TouchableOpacity
+                        style={[styles.oemSettingsBtn, { backgroundColor: '#C2A878', borderColor: '#C2A878' }]}
+                        onPress={handleTestKilledAlarm}
+                      >
+                        <Text style={[styles.oemSettingsBtnText, { color: '#0F1115' }]}>Test Alarm (10s)</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.oemSettingsBtn}
+                        onPress={() => {
+                          checkNativePermissions();
+                          setShowDiagLogs(prev => !prev);
+                        }}
+                      >
+                        <Text style={styles.oemSettingsBtnText}>{showDiagLogs ? 'Hide Logs' : 'View Logs'}</Text>
+                      </TouchableOpacity>
+                      {showDiagLogs && AlarmModule?.clearDiagnostics && (
+                        <TouchableOpacity
+                          style={styles.oemSettingsBtn}
+                          onPress={async () => {
+                            await AlarmModule.clearDiagnostics();
+                            checkNativePermissions();
+                          }}
+                        >
+                          <Text style={styles.oemSettingsBtnText}>Clear Logs</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+
+                    {showDiagLogs && (
+                      <View style={{ backgroundColor: '#0F1115', borderRadius: 10, padding: 10, maxHeight: 180 }}>
+                        <ScrollView nestedScrollEnabled>
+                          {alarmDiag?.logs?.length ? (
+                            alarmDiag.logs.map((line, i) => (
+                              <Text key={i} style={{ color: '#A3ACB9', fontSize: 10, marginBottom: 4 }}>
+                                {line}
+                              </Text>
+                            ))
+                          ) : (
+                            <Text style={{ color: '#5A6070', fontSize: 10 }}>No alarm events recorded yet.</Text>
+                          )}
+                        </ScrollView>
+                      </View>
+                    )}
+                  </View>
+                )}
+              </View>
+            )}
           </View>
         ) : (
           <View style={{ gap: 20, marginTop: 16 }}>
@@ -2111,86 +2160,135 @@ export default function AlarmScreen() {
         visible={showEditModal}
         transparent={true}
         animationType="slide"
-        onRequestClose={() => setShowEditModal(false)}
+        onShow={syncPickerToCurrentTime}
+        onRequestClose={() => { stopRingtonePreview(); setShowEditModal(false); }}
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>{editingAlarm ? 'Edit Wake Alarm' : 'Create Wake Alarm'}</Text>
-              <TouchableOpacity onPress={() => setShowEditModal(false)}>
-                <Ionicons name="close" size={24} color="#8B92A0" />
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                {editingAlarm && editingAlarm !== 'hero' && (
+                  <TouchableOpacity
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Delete alarm"
+                    onPress={() => {
+                      const targetId = editingAlarm.id;
+                      Alert.alert(
+                        'Delete Alarm',
+                        'Are you sure you want to delete this alarm?',
+                        [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: 'Delete',
+                            style: 'destructive',
+                            onPress: () => {
+                              setAlarmsList(alarmsList.filter(a => a.id !== targetId));
+                              stopRingtonePreview();
+                              setShowEditModal(false);
+                              setEditingAlarm(null);
+                            }
+                          }
+                        ]
+                      );
+                    }}
+                  >
+                    <Ionicons name="trash-outline" size={20} color="#C47070" />
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close modal"
+                  onPress={() => { stopRingtonePreview(); setShowEditModal(false); }}
+                >
+                  <Ionicons name="close" size={24} color="#8B92A0" />
+                </TouchableOpacity>
+              </View>
             </View>
 
-            <ScrollView contentContainerStyle={styles.modalScroll}>
+            {/* Fixed Time Scroll Picker — kept OUTSIDE outer ScrollView so Android drags never conflict */}
+            <Text style={styles.modalLabel}>SCROLL TO SET TIME</Text>
+            <View style={styles.scrollPickerHeaderLabels}>
+              <Text style={styles.scrollPickerLabel}>Hours</Text>
+              <Text style={styles.scrollPickerLabel}>Minutes</Text>
+            </View>
+            <View style={styles.scrollPickerContainer}>
+              <View style={styles.scrollPickerIndicator} pointerEvents="none" />
               
-              {/* Time Scroll Picker */}
-              <Text style={styles.modalLabel}>SCROLL TO SET TIME</Text>
-              <View style={styles.scrollPickerContainer}>
-                <View style={styles.scrollPickerIndicator} pointerEvents="none" />
-                
-                {/* Hours column */}
-                <View style={styles.scrollPickerCol}>
-                  <ScrollView
-                    ref={hourScrollRef}
-                    showsVerticalScrollIndicator={false}
-                    snapToInterval={60}
-                    decelerationRate="fast"
-                    onMomentumScrollEnd={handleHourScrollEnd}
-                    contentContainerStyle={{ paddingVertical: 60 }}
-                    nestedScrollEnabled={true}
-                  >
-                    {HOURS.map((h, index) => {
-                      const isSelected = h === editTimeHour;
-                      return (
-                        <TouchableOpacity 
-                          key={h} 
-                          style={styles.scrollPickerItem}
-                          onPress={() => selectHourIndex(index)}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={[styles.scrollPickerItemText, isSelected && styles.scrollPickerItemTextActive]}>
-                            {h}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-                  <Text style={styles.scrollPickerLabel}>Hours</Text>
-                </View>
-
-                <Text style={styles.scrollPickerSeparator}>:</Text>
-
-                {/* Minutes column */}
-                <View style={styles.scrollPickerCol}>
-                  <ScrollView
-                    ref={minScrollRef}
-                    showsVerticalScrollIndicator={false}
-                    snapToInterval={60}
-                    decelerationRate="fast"
-                    onMomentumScrollEnd={handleMinScrollEnd}
-                    contentContainerStyle={{ paddingVertical: 60 }}
-                    nestedScrollEnabled={true}
-                  >
-                    {MINUTES.map((m, index) => {
-                      const isSelected = m === editTimeMin;
-                      return (
-                        <TouchableOpacity 
-                          key={m} 
-                          style={styles.scrollPickerItem}
-                          onPress={() => selectMinIndex(index)}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={[styles.scrollPickerItemText, isSelected && styles.scrollPickerItemTextActive]}>
-                            {m}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-                  <Text style={styles.scrollPickerLabel}>Minutes</Text>
-                </View>
+              {/* Hours column */}
+              <View style={styles.scrollPickerCol}>
+                <ScrollView
+                  ref={hourScrollRef}
+                  showsVerticalScrollIndicator={false}
+                  snapToInterval={60}
+                  snapToAlignment="start"
+                  decelerationRate="fast"
+                  onMomentumScrollEnd={handleHourScrollEnd}
+                  onScrollEndDrag={handleHourScrollEnd}
+                  scrollEventThrottle={16}
+                  contentContainerStyle={{ paddingVertical: 60 }}
+                  nestedScrollEnabled={true}
+                >
+                  {HOURS.map((h, index) => {
+                    const isSelected = h === editTimeHour;
+                    return (
+                      <TouchableOpacity 
+                        key={h} 
+                        style={styles.scrollPickerItem}
+                        onPress={() => selectHourIndex(index)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={[styles.scrollPickerItemText, isSelected && styles.scrollPickerItemTextActive]}>
+                          {h}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
               </View>
+
+              <Text style={styles.scrollPickerSeparator}>:</Text>
+
+              {/* Minutes column */}
+              <View style={styles.scrollPickerCol}>
+                <ScrollView
+                  ref={minScrollRef}
+                  showsVerticalScrollIndicator={false}
+                  snapToInterval={60}
+                  snapToAlignment="start"
+                  decelerationRate="fast"
+                  onMomentumScrollEnd={handleMinScrollEnd}
+                  onScrollEndDrag={handleMinScrollEnd}
+                  scrollEventThrottle={16}
+                  contentContainerStyle={{ paddingVertical: 60 }}
+                  nestedScrollEnabled={true}
+                >
+                  {MINUTES.map((m, index) => {
+                    const isSelected = m === editTimeMin;
+                    return (
+                      <TouchableOpacity 
+                        key={m} 
+                        style={styles.scrollPickerItem}
+                        onPress={() => selectMinIndex(index)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={[styles.scrollPickerItemText, isSelected && styles.scrollPickerItemTextActive]}>
+                          {m}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            </View>
+
+            <ScrollView
+              contentContainerStyle={styles.modalScroll}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
 
               {/* Repeat Days Selection */}
               <Text style={styles.modalLabel}>REPEAT ON DAYS</Text>
@@ -2335,7 +2433,10 @@ export default function AlarmScreen() {
         animationType="slide"
         onRequestClose={() => setShowRoutineModal(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
@@ -2454,7 +2555,7 @@ export default function AlarmScreen() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Alarm Ringing fullscreen modal overlay */}
@@ -2464,12 +2565,15 @@ export default function AlarmScreen() {
         animationType="fade"
         onRequestClose={() => {}} // Block back press to prevent cheating Alarmy!
       >
-        <View style={styles.ringingOverlay}>
+        <KeyboardAvoidingView
+          style={styles.ringingOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <Animated.View style={[styles.ringingGlowCircle, { transform: [{ scale: ringScale }] }]} />
           
           <Ionicons name="alarm" size={80} color="#E11D48" style={styles.ringingIcon} />
           <Text style={styles.ringingTitle}>
-            {ringAlarmType === 'wake' ? 'WAKE UP GRINDER!' : 
+            {ringAlarmType === 'wake' ? 'TIME TO WAKE UP' : 
              ringAlarmType === 'water' ? 'TIME TO DRINK WATER!' :
              ringAlarmType === 'meal' ? 'MEAL TIME BREAK!' :
              ringAlarmType === 'meds' ? 'TAKE YOUR MEDICINE!' :
@@ -2477,7 +2581,7 @@ export default function AlarmScreen() {
           </Text>
           <Text style={styles.ringingSub}>
             {ringAlarmType === 'wake' 
-              ? `Volume: ${Math.round(currentVolume * 100)}% (No heart-attack ramping)`
+              ? `Volume: ${Math.round(currentVolume * 100)}% (Gentle volume ramp)`
               : 'Stay consistent with your healthy study habits!'}
           </Text>
           
@@ -2535,7 +2639,7 @@ export default function AlarmScreen() {
                     <Text style={styles.shakeCounter}>{shakeCount} / {targetShakes} Shakes</Text>
                     <Text style={styles.sensorHelpText}>Accelerometer active. Shake phone, or tap button below as fallback:</Text>
                     <TouchableOpacity style={styles.manualShakeBtn} onPress={handleShakeSensorTrigger}>
-                      <Text style={styles.manualShakeBtnText}>TAP FALLBACK: SHAKE PHONE 📳</Text>
+                      <Text style={styles.manualShakeBtnText}>Tap to count shake</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -2569,7 +2673,7 @@ export default function AlarmScreen() {
                     <Text style={styles.shakeCounter}>{walkSteps} / {targetSteps} steps</Text>
                     <Text style={styles.sensorHelpText}>Pedometer tracking active. Take steps, or tap below as fallback:</Text>
                     <TouchableOpacity style={styles.manualShakeBtn} onPress={handleStepWalkTrigger}>
-                      <Text style={styles.manualShakeBtnText}>TAP FALLBACK: SIMULATE STEP 🚶</Text>
+                      <Text style={styles.manualShakeBtnText}>Tap to count step</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -2591,7 +2695,7 @@ export default function AlarmScreen() {
           <TouchableOpacity style={styles.snoozeBtn} onPress={handleSnooze}>
             <Text style={styles.snoozeBtnText}>Snooze Alarm (-5 XP)</Text>
           </TouchableOpacity>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -2674,9 +2778,9 @@ const styles = StyleSheet.create({
   },
 
   examEnforcerCard: {
-    backgroundColor: 'rgba(186, 117, 23, 0.08)',
+    backgroundColor: 'rgba(194, 168, 120, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.3)',
+    borderColor: 'rgba(194, 168, 120, 0.3)',
     borderRadius: 20,
     padding: 16,
     marginBottom: 20
@@ -2800,7 +2904,7 @@ const styles = StyleSheet.create({
     width: '70%',
     backgroundColor: '#0F1115',
     borderWidth: 1.5,
-    borderColor: 'rgba(186, 117, 23, 0.3)',
+    borderColor: 'rgba(194, 168, 120, 0.3)',
     borderRadius: 14,
     padding: 12,
     color: '#F3F1EC',
@@ -2827,7 +2931,7 @@ const styles = StyleSheet.create({
   manualShakeBtn: {
     backgroundColor: '#1D2430',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.2)',
+    borderColor: 'rgba(194, 168, 120, 0.2)',
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderRadius: 14
@@ -2890,9 +2994,9 @@ const styles = StyleSheet.create({
   addAlarmHeaderBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(186, 117, 23, 0.1)',
+    backgroundColor: 'rgba(194, 168, 120, 0.1)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.25)',
+    borderColor: 'rgba(194, 168, 120, 0.25)',
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -3043,7 +3147,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(186, 117, 23, 0.12)',
+    backgroundColor: 'rgba(194, 168, 120, 0.12)',
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -3151,8 +3255,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.03)',
   },
   testAlarmBtn: {
-    borderColor: 'rgba(186, 117, 23, 0.15)',
-    backgroundColor: 'rgba(186, 117, 23, 0.05)',
+    borderColor: 'rgba(194, 168, 120, 0.15)',
+    backgroundColor: 'rgba(194, 168, 120, 0.05)',
   },
   alarmActionBtnText: {
     fontFamily: 'PlusJakartaSans_700Bold',
@@ -3478,7 +3582,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dayPillActive: {
-    backgroundColor: 'rgba(186, 117, 23, 0.15)',
+    backgroundColor: 'rgba(194, 168, 120, 0.15)',
     borderColor: '#C2A878',
   },
   dayPillText: {
@@ -3586,6 +3690,12 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     paddingHorizontal: 16,
   },
+  scrollPickerHeaderLabels: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginTop: 6,
+    marginBottom: 4,
+  },
   scrollPickerContainer: {
     flexDirection: 'row',
     height: 180,
@@ -3593,7 +3703,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.05)',
-    marginVertical: 12,
+    marginBottom: 14,
     position: 'relative',
     overflow: 'hidden',
     alignItems: 'center',
@@ -3604,7 +3714,7 @@ const styles = StyleSheet.create({
     right: 10,
     height: 60,
     top: 60,
-    borderColor: 'rgba(186, 117, 23, 0.15)',
+    borderColor: 'rgba(194, 168, 120, 0.15)',
     borderTopWidth: 1.5,
     borderBottomWidth: 1.5,
   },
@@ -3632,10 +3742,9 @@ const styles = StyleSheet.create({
   },
   scrollPickerLabel: {
     fontFamily: 'PlusJakartaSans_700Bold',
-    fontSize: 9,
-    color: '#5A6070',
-    position: 'absolute',
-    bottom: 2,
+    fontSize: 10,
+    color: '#8B92A0',
+    letterSpacing: 0.8,
     textTransform: 'uppercase',
   },
   scrollPickerSeparator: {
@@ -3737,5 +3846,66 @@ const styles = StyleSheet.create({
     fontFamily: 'PlusJakartaSans_700Bold',
     color: '#C2A878',
     fontSize: 10,
+  },
+  reliabilityCard: {
+    backgroundColor: '#171B22',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.04)',
+    borderRadius: 18,
+    padding: 14,
+    marginBottom: 24,
+  },
+  reliabilityToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  diagnosticsToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.05)',
+  },
+  diagnosticsToggleText: {
+    fontFamily: 'PlusJakartaSans_600SemiBold',
+    fontSize: 12,
+    color: '#8B92A0',
+  },
+  diagnosticsBody: {
+    marginTop: 12,
+    gap: 10,
+  },
+  diagMetaBox: {
+    backgroundColor: '#0F1115',
+    borderRadius: 10,
+    padding: 10,
+    gap: 3,
+  },
+  modalInput: {
+    backgroundColor: '#0F1115',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    color: '#F3F1EC',
+    fontFamily: 'PlusJakartaSans_500Medium',
+    fontSize: 14,
+    marginBottom: 8,
+  },
+  otherAlarmAmPm: {
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontSize: 13,
+    color: '#F3F1EC',
+    marginLeft: 2,
+  },
+  diagMetaText: {
+    fontFamily: 'PlusJakartaSans_500Medium',
+    fontSize: 11,
+    color: '#A3ACB9',
+    lineHeight: 15,
   },
 });

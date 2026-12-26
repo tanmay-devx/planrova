@@ -237,6 +237,21 @@ object AlarmPrefs {
         }
     }
 
+    fun setKeepAliveEnabled(context: Context, enabled: Boolean) {
+        synchronized(fileLock) {
+            val st = readState(context)
+            st.put("keepalive_enabled", enabled)
+            writeState(context, st)
+        }
+    }
+
+    fun isKeepAliveEnabled(context: Context): Boolean {
+        synchronized(fileLock) {
+            val st = readState(context)
+            return st.optBoolean("keepalive_enabled", true)
+        }
+    }
+
     fun setKeepAliveRunning(context: Context, running: Boolean) {
         synchronized(fileLock) {
             val st = readState(context)

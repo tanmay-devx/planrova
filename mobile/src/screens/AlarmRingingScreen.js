@@ -290,7 +290,7 @@ export default function AlarmRingingScreen() {
       }
     } else {
       Vibration.vibrate([0, 100, 50, 100]);
-      Alert.alert("Wrong Answer!", "Bhai, focus! Solve carefully.");
+      Alert.alert("Try Again", "Take a breath and check the calculation.");
       setMathAnswerInput('');
     }
   };
@@ -305,16 +305,13 @@ export default function AlarmRingingScreen() {
     setShakeCount(prev => {
       const next = prev + 1;
       Vibration.vibrate(30);
-      if (next >= targetShakes) {
-        completeAlarmSuccess();
-      }
       return next;
     });
   };
 
   const handleTypingTextChange = (txt) => {
     setTypingInput(txt);
-    if (txt.trim() === typingQuote.trim()) {
+    if (txt.trim() === typingQuote.trim() && typingQuote.trim().length > 0) {
       completeAlarmSuccess();
     }
   };
@@ -323,12 +320,18 @@ export default function AlarmRingingScreen() {
     setWalkSteps(prev => {
       const next = prev + 1;
       Vibration.vibrate(40);
-      if (next >= targetSteps) {
-        completeAlarmSuccess();
-      }
       return next;
     });
   };
+
+  const completedRingingRef = useRef(false);
+  useEffect(() => {
+    if (completedRingingRef.current) return;
+    if (shakeCount >= targetShakes || walkSteps >= targetSteps) {
+      completedRingingRef.current = true;
+      completeAlarmSuccess();
+    }
+  }, [shakeCount, walkSteps, targetShakes, targetSteps]);
 
   const completeAlarmSuccess = async () => {
     try {
@@ -446,7 +449,7 @@ export default function AlarmRingingScreen() {
             <Text style={styles.shakeCounter}>{shakeCount} / {targetShakes} Shakes</Text>
             <Text style={styles.sensorHelpText}>Accelerometer active. Shake phone, or tap button below as fallback:</Text>
             <TouchableOpacity style={styles.manualShakeBtn} onPress={handleShakeSensorTrigger}>
-              <Text style={styles.manualShakeBtnText}>TAP FALLBACK: SHAKE PHONE 📳</Text>
+              <Text style={styles.manualShakeBtnText}>Tap to count shake</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -480,7 +483,7 @@ export default function AlarmRingingScreen() {
             <Text style={styles.shakeCounter}>{walkSteps} / {targetSteps} steps</Text>
             <Text style={styles.sensorHelpText}>Pedometer tracking active. Take steps, or tap below as fallback:</Text>
             <TouchableOpacity style={styles.manualShakeBtn} onPress={handleStepWalkTrigger}>
-              <Text style={styles.manualShakeBtnText}>TAP FALLBACK: SIMULATE STEP 🚶</Text>
+              <Text style={styles.manualShakeBtnText}>Tap to count step</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -571,7 +574,7 @@ const styles = StyleSheet.create({
     width: '70%',
     backgroundColor: '#0F1115',
     borderWidth: 1.5,
-    borderColor: 'rgba(186, 117, 23, 0.3)',
+    borderColor: 'rgba(194, 168, 120, 0.3)',
     borderRadius: 14,
     padding: 12,
     color: '#F3F1EC',
@@ -606,7 +609,7 @@ const styles = StyleSheet.create({
   manualShakeBtn: {
     backgroundColor: '#1D2430',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.2)',
+    borderColor: 'rgba(194, 168, 120, 0.2)',
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderRadius: 14

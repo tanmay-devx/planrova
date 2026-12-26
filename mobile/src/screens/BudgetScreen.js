@@ -4,6 +4,7 @@ import { useFirestoreData } from '../hooks/useFirestoreData';
 import { Ionicons } from '@expo/vector-icons';
 import { auth } from '../firebase';
 import { awardXP } from '../utils/xpManager';
+import { showToast } from '../utils/toast';
 import { useRoute } from '@react-navigation/native';
 
 const BUDGET_PRESETS = [
@@ -41,7 +42,7 @@ export default function BudgetScreen() {
   const [splitAmount, setSplitAmount] = useState('');
   const [splitDesc, setSplitDesc] = useState('');
   const [splitPeopleCount, setSplitPeopleCount] = useState('3');
-  const [upiId, setUpiId] = useState('payee@upi');
+  const [upiId, setUpiId] = useState('');
   const [calculatedSplit, setCalculatedSplit] = useState(null);
 
   // Collapsible Expense Logger state
@@ -82,9 +83,9 @@ export default function BudgetScreen() {
 
   const addExpense = (amountVal, descVal) => {
     const amount = parseFloat(amountVal);
-    if (!amount || isNaN(amount)) {
-      Alert.alert("Invalid Amount", "Please enter a valid expense amount.");
-      return;
+    if (!Number.isFinite(amount) || amount <= 0) {
+      Alert.alert("Invalid Amount", "Please enter a valid positive expense amount.");
+      return false;
     }
     
     const description = descVal.trim() || 'Misc';
@@ -102,6 +103,8 @@ export default function BudgetScreen() {
     awardXP(userId, gamification, 5, `Logged expense: ${description} (₹${amount})`).then(setGamification);
     setExpenseInput('');
     setExpenseDesc('');
+    showToast(`Logged ₹${amount} (${category}) • +5 XP`, 'success');
+    return true;
   };
 
   const deleteExpense = (id) => {
@@ -116,13 +119,17 @@ export default function BudgetScreen() {
   };
 
   const saveSettings = () => {
+    const parsedLimit = parseFloat(editLimit);
+    const parsedTarget = parseFloat(editGoalTarget);
+    const parsedCurrent = parseFloat(editGoalCurrent);
     setSettings({
-      monthlyLimit: parseFloat(editLimit) || 5000,
-      savingsGoalName: editGoalName || 'Semester Exam Fees',
-      savingsGoalTarget: parseFloat(editGoalTarget) || 1500,
-      savingsGoalCurrent: parseFloat(editGoalCurrent) || 500
+      monthlyLimit: Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 5000,
+      savingsGoalName: editGoalName.trim() || 'Semester Exam Fees',
+      savingsGoalTarget: Number.isFinite(parsedTarget) && parsedTarget > 0 ? parsedTarget : 1500,
+      savingsGoalCurrent: Number.isFinite(parsedCurrent) && parsedCurrent >= 0 ? parsedCurrent : 0
     });
     setIsEditingSettings(false);
+    showToast('Budget settings saved', 'success');
   };
 
   // Category totals
@@ -136,7 +143,15 @@ export default function BudgetScreen() {
     }
   });
 
-  const totalSpent = expenses.reduce((sum, item) => sum + item.amount, 0);
+  const now = new Date();
+  const currentMonth = now.getMonth();
+  const currentYear = now.getFullYear();
+  const currentMonthExpenses = expenses.filter(item => {
+    const dt = new Date(item.timestamp || item.date || item.createdAt || Date.now());
+    return !Number.isNaN(dt.getTime()) && dt.getMonth() === currentMonth && dt.getFullYear() === currentYear;
+  });
+  const totalSpent = currentMonthExpenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  const currentMonthLabel = now.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
   const budgetPct = Math.min((totalSpent / settings.monthlyLimit) * 100, 100);
   const savingsPct = Math.min((settings.savingsGoalCurrent / settings.savingsGoalTarget) * 100, 100);
   const remainingBudget = Math.max(0, settings.monthlyLimit - totalSpent);
@@ -239,7 +254,7 @@ export default function BudgetScreen() {
           <View style={styles.header}>
             <Text style={styles.headerTitle}>Student budget</Text>
             <TouchableOpacity style={styles.monthBtn} onPress={() => setIsEditingSettings(!isEditingSettings)}>
-              <Text style={styles.monthBtnText}>May 2026</Text>
+              <Text style={styles.monthBtnText}>{currentMonthLabel}</Text>
             </TouchableOpacity>
           </View>
 
@@ -388,8 +403,9 @@ export default function BudgetScreen() {
                 <TouchableOpacity
                   style={styles.logSubmitBtn}
                   onPress={() => {
-                    addExpense(expenseInput, expenseDesc);
-                    setIsLoggerExpanded(false);
+                    if (addExpense(expenseInput, expenseDesc)) {
+                      setIsLoggerExpanded(false);
+                    }
                   }}
                 >
                   <Text style={styles.logSubmitBtnText}>Log expense</Text>
@@ -1092,7 +1108,7 @@ const styles = StyleSheet.create({
     lineHeight: 18
   },
   emptyStateBtn: {
-    backgroundColor: 'rgba(186, 117, 23, 0.12)',
+    backgroundColor: 'rgba(194, 168, 120, 0.12)',
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 10,

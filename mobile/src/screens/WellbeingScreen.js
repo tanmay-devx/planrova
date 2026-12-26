@@ -3,10 +3,13 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput } from 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
+import { COLORS, FONTS } from '../theme';
+import { AnimatedProgressBar, FadeInView } from '../components/Motion';
 
 export default function WellbeingScreen() {
   const [habits, setHabits] = useFirestoreData('user_habits', []);
   const [hydration, setHydration] = useFirestoreData('hydration', { water: 0, target: 2000 });
+  const [hydrationLogs, setHydrationLogs] = useFirestoreData('hydration_logs', []);
   const [routines, setRoutines] = useFirestoreData('wellbeing_routines', [
     {
       id: 'rtn_morning',
@@ -19,18 +22,22 @@ export default function WellbeingScreen() {
   ]);
   const [checkIn, setCheckIn] = useFirestoreData('wellbeing_check_in_today', { energyLevel: 3, note: '' });
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = new Date().toLocaleDateString('en-CA');
 
   const toggleHabit = (habitId) => {
     const updated = habits.map(h => {
       if (h.id === habitId) {
-        const dates = Array.isArray(h.completionDates) ? [...h.completionDates] : [];
+        const existing = Array.isArray(h.completionDates)
+          ? h.completionDates
+          : (Array.isArray(h.logs) ? h.logs : []);
+        const dates = [...existing];
         const isDone = dates.includes(todayStr);
         const newDates = isDone ? dates.filter(d => d !== todayStr) : [...dates, todayStr];
-        const newStreak = isDone ? Math.max(0, (h.currentStreak || 1) - 1) : (h.currentStreak || 0) + 1;
+        const newStreak = isDone ? Math.max(0, (h.currentStreak || h.streak || 1) - 1) : (h.currentStreak || h.streak || 0) + 1;
         return {
           ...h,
           completionDates: newDates,
+          logs: newDates,
           currentStreak: newStreak,
           streak: newStreak
         };
@@ -43,6 +50,16 @@ export default function WellbeingScreen() {
   const addWater = (ml) => {
     const newVol = (hydration.water || 0) + ml;
     setHydration({ ...hydration, water: newVol });
+    const newLog = {
+      id: Date.now().toString(),
+      timestamp: Date.now(),
+      name: 'Water',
+      icon: 'water-outline',
+      amount: ml,
+      color: '#4B6BFB',
+      time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+    };
+    setHydrationLogs([newLog, ...(Array.isArray(hydrationLogs) ? hydrationLogs : [])]);
   };
 
   const toggleStep = (routineId, stepId) => {
@@ -61,21 +78,29 @@ export default function WellbeingScreen() {
     : 0;
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Wellbeing Workspace</Text>
         </View>
 
         {/* Hydration Card */}
+        <FadeInView delay={0} offsetY={10}>
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>💧 Daily Hydration</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Ionicons name="water-outline" size={16} color={COLORS.gold} />
+              <Text style={[styles.cardTitle, { marginBottom: 0 }]}>Daily Hydration</Text>
+            </View>
             <Text style={styles.badge}>{hydration.water || 0} / {hydration.target || 2000} ml</Text>
           </View>
-          <View style={styles.progressBarBg}>
-            <View style={[styles.progressBarFill, { width: `${hydrationPct}%`, backgroundColor: '#3B82F6' }]} />
-          </View>
+          <AnimatedProgressBar
+            progress={hydrationPct}
+            height={8}
+            trackColor={COLORS.surfaceElevated}
+            fillColor={COLORS.gold}
+            style={{ marginBottom: 12 }}
+          />
           <View style={styles.quickAddRow}>
             <TouchableOpacity style={styles.quickAddBtn} onPress={() => addWater(250)}>
               <Text style={styles.quickAddText}>+ 250 ml (Glass)</Text>
@@ -85,10 +110,14 @@ export default function WellbeingScreen() {
             </TouchableOpacity>
           </View>
         </View>
+        </FadeInView>
 
         {/* Reflection Check-In */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>🧘 Daily Reflection</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 }}>
+            <Ionicons name="leaf-outline" size={16} color={COLORS.success} />
+            <Text style={[styles.cardTitle, { marginBottom: 0 }]}>Daily Reflection</Text>
+          </View>
           <View style={styles.energyRow}>
             <Text style={styles.energyLabel}>Energy (1-5):</Text>
             {[1, 2, 3, 4, 5].map(lvl => (
@@ -104,7 +133,7 @@ export default function WellbeingScreen() {
           <TextInput
             style={styles.input}
             placeholder="A quick note about how you feel..."
-            placeholderTextColor="#666"
+            placeholderTextColor={COLORS.textMuted}
             value={checkIn.note || ''}
             onChangeText={(txt) => setCheckIn({ ...checkIn, note: txt })}
           />
@@ -112,18 +141,21 @@ export default function WellbeingScreen() {
 
         {/* Habits Checklist */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>🔥 Today's Habits</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 }}>
+            <Ionicons name="flame-outline" size={16} color={COLORS.gold} />
+            <Text style={[styles.cardTitle, { marginBottom: 0 }]}>Today's Habits</Text>
+          </View>
           {habits.map(h => {
-            const isCompleted = Array.isArray(h.completionDates) && h.completionDates.includes(todayStr);
+            const isCompleted = (h.completionDates || h.logs || []).includes(todayStr);
             return (
               <TouchableOpacity key={h.id} style={styles.itemRow} onPress={() => toggleHabit(h.id)}>
                 <Ionicons
                   name={isCompleted ? 'checkbox' : 'square-outline'}
                   size={22}
-                  color={isCompleted ? '#10B981' : '#9CA3AF'}
+                  color={isCompleted ? COLORS.success : COLORS.textSecondary}
                 />
                 <Text style={[styles.itemText, isCompleted && styles.completedText]}>{h.name || h.title}</Text>
-                <Text style={styles.streakText}>🔥 {h.currentStreak || 0}</Text>
+                <Text style={styles.streakText}>{h.currentStreak || 0}d</Text>
               </TouchableOpacity>
             );
           })}
@@ -132,7 +164,10 @@ export default function WellbeingScreen() {
 
         {/* Routines Checklist */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>🔄 Active Routines</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 }}>
+            <Ionicons name="repeat-outline" size={16} color={COLORS.gold} />
+            <Text style={[styles.cardTitle, { marginBottom: 0 }]}>Active Routines</Text>
+          </View>
           {routines.map(r => (
             <View key={r.id} style={styles.routineBlock}>
               <Text style={styles.routineTitle}>{r.title}</Text>
@@ -141,7 +176,7 @@ export default function WellbeingScreen() {
                   <Ionicons
                     name={step.isCompleted ? 'checkbox' : 'square-outline'}
                     size={20}
-                    color={step.isCompleted ? '#8B5CF6' : '#9CA3AF'}
+                    color={step.isCompleted ? COLORS.gold : COLORS.textSecondary}
                   />
                   <Text style={[styles.itemText, step.isCompleted && styles.completedText]}>{step.title}</Text>
                 </TouchableOpacity>
@@ -155,32 +190,32 @@ export default function WellbeingScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0F1115' },
-  scrollContent: { padding: 16 },
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  scrollContent: { padding: 16, paddingBottom: 40 },
   header: { marginBottom: 16 },
-  headerTitle: { fontSize: 22, fontWeight: '700', color: '#F3F1EC' },
-  card: { backgroundColor: '#1A1D24', padding: 16, borderRadius: 12, borderWidth: 1, borderColor: '#2A2E39', marginBottom: 16 },
+  headerTitle: { fontFamily: FONTS.bold, fontSize: 22, color: COLORS.textPrimary },
+  card: { backgroundColor: COLORS.surface, padding: 16, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, marginBottom: 16 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  cardTitle: { fontSize: 16, fontWeight: '600', color: '#F3F1EC', marginBottom: 10 },
-  badge: { fontSize: 13, fontWeight: '700', color: '#3B82F6' },
-  progressBarBg: { height: 8, backgroundColor: '#2A2E39', borderRadius: 4, overflow: 'hidden', marginBottom: 12 },
+  cardTitle: { fontFamily: FONTS.bold, fontSize: 15, color: COLORS.textPrimary, marginBottom: 10 },
+  badge: { fontFamily: FONTS.bold, fontSize: 13, color: COLORS.gold },
+  progressBarBg: { height: 8, backgroundColor: COLORS.surfaceElevated, borderRadius: 4, overflow: 'hidden', marginBottom: 12 },
   progressBarFill: { height: '100%', borderRadius: 4 },
   quickAddRow: { flexDirection: 'row', gap: 10 },
-  quickAddBtn: { flex: 1, backgroundColor: '#2A2E39', paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
-  quickAddText: { color: '#F3F1EC', fontSize: 13, fontWeight: '600' },
+  quickAddBtn: { flex: 1, backgroundColor: COLORS.surfaceElevated, paddingVertical: 10, borderRadius: 10, alignItems: 'center', borderWidth: 1, borderColor: COLORS.border },
+  quickAddText: { fontFamily: FONTS.semiBold, color: COLORS.textPrimary, fontSize: 13 },
   energyRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
-  energyLabel: { fontSize: 13, color: '#9CA3AF' },
-  energyBtn: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: '#2A2E39', justifyContent: 'center', alignItems: 'center' },
-  energyBtnActive: { backgroundColor: '#8B5CF6', borderColor: '#8B5CF6' },
-  energyBtnText: { color: '#F3F1EC', fontWeight: '600', fontSize: 12 },
-  energyBtnTextActive: { color: '#fff' },
-  input: { backgroundColor: '#0F1115', color: '#F3F1EC', borderWidth: 1, borderColor: '#2A2E39', borderRadius: 8, padding: 10, fontSize: 13 },
+  energyLabel: { fontFamily: FONTS.medium, fontSize: 13, color: COLORS.textSecondary },
+  energyBtn: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: COLORS.border, justifyContent: 'center', alignItems: 'center' },
+  energyBtnActive: { backgroundColor: COLORS.gold, borderColor: COLORS.gold },
+  energyBtnText: { fontFamily: FONTS.semiBold, color: COLORS.textPrimary, fontSize: 13 },
+  energyBtnTextActive: { color: COLORS.bg },
+  input: { fontFamily: FONTS.medium, backgroundColor: COLORS.bg, color: COLORS.textPrimary, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, padding: 12, fontSize: 13 },
   itemRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
-  itemText: { flex: 1, color: '#F3F1EC', marginLeft: 10, fontSize: 14 },
-  completedText: { textDecorationLine: 'line-through', color: '#666' },
-  streakText: { fontSize: 13, fontWeight: '700', color: '#F59E0B' },
-  emptyText: { color: '#9CA3AF', fontSize: 13, textAlign: 'center', paddingVertical: 10 },
+  itemText: { fontFamily: FONTS.medium, flex: 1, color: COLORS.textPrimary, marginLeft: 10, fontSize: 14 },
+  completedText: { textDecorationLine: 'line-through', color: COLORS.textMuted },
+  streakText: { fontFamily: FONTS.bold, fontSize: 13, color: COLORS.gold },
+  emptyText: { fontFamily: FONTS.medium, color: COLORS.textSecondary, fontSize: 13, textAlign: 'center', paddingVertical: 10 },
   routineBlock: { marginBottom: 12 },
-  routineTitle: { fontSize: 14, fontWeight: '700', color: '#F3F1EC', marginBottom: 4 }
+  routineTitle: { fontFamily: FONTS.bold, fontSize: 14, color: COLORS.textPrimary, marginBottom: 4 }
 });
 

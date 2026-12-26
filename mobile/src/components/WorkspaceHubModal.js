@@ -1,206 +1,182 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Modal, TouchableOpacity, ScrollView, Dimensions, Alert } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Modal,
+  TouchableOpacity,
+  ScrollView,
+  useWindowDimensions,
+  Alert
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { auth } from '../firebase';
+import { COLORS, FONTS, RADII } from '../theme';
+import { FadeInView, PressScale } from './Motion';
 
-const { width } = Dimensions.get('window');
-const TILE_WIDTH = (width - 64) / 2; // 24px padding on left/right + 16px gap
-
-const MODULES = [
+// Organized into 4 focused life/study pillars — zero duplicates of bottom tabs (Notes/Timer)
+const HUB_SECTIONS = [
   {
-    id: 'notes',
-    screenName: 'NotesWorkspace',
-    title: 'Notes',
-    desc: 'Access your day-linked drafts',
-    icon: 'document-text',
-    color: '#A855F7',
-    bgColor: 'rgba(168, 85, 247, 0.15)'
+    id: 'academics',
+    title: 'Academics',
+    accent: COLORS.gold,
+    bg: COLORS.goldSoft,
+    items: [
+      {
+        id: 'academic',
+        screenName: 'AcademicWorkspace',
+        title: 'Academic',
+        desc: 'Courses, attendance & GPA simulator',
+        icon: 'school-outline',
+      },
+      {
+        id: 'projects',
+        screenName: 'ProjectsWorkspace',
+        title: 'Projects',
+        desc: 'Roadmaps & milestones',
+        icon: 'briefcase-outline',
+      },
+      {
+        id: 'calculator',
+        screenName: 'CalculatorWorkspace',
+        title: 'Calculator',
+        desc: 'Quick math & CGPA tool',
+        icon: 'calculator-outline',
+      },
+    ],
   },
   {
-    id: 'water',
-    screenName: 'HydrationWorkspace',
-    title: 'Water Log',
-    desc: 'Log daily drinks and stats',
-    icon: 'water',
-    color: '#3B82F6',
-    bgColor: 'rgba(59, 130, 246, 0.15)'
+    id: 'time',
+    title: 'Time & Alerts',
+    accent: COLORS.warning,
+    bg: 'rgba(232, 207, 160, 0.12)',
+    items: [
+      {
+        id: 'alarm',
+        screenName: 'AlarmWorkspace',
+        title: 'Alarms & Sleep',
+        desc: 'Wake missions & sleep logs',
+        icon: 'alarm-outline',
+      },
+      {
+        id: 'notifications',
+        screenName: 'NotificationCenterWorkspace',
+        title: 'Reminders',
+        desc: 'Quiet hours & nudge style',
+        icon: 'notifications-outline',
+      },
+    ],
   },
   {
-    id: 'budget',
-    screenName: 'BudgetWorkspace',
-    title: 'Budget',
-    desc: 'Track expenses and savings',
-    icon: 'cash',
-    color: '#10B981',
-    bgColor: 'rgba(16, 185, 129, 0.15)'
+    id: 'health_money',
+    title: 'Health & Money',
+    accent: COLORS.success,
+    bg: COLORS.successSoft,
+    items: [
+      {
+        id: 'water',
+        screenName: 'HydrationWorkspace',
+        title: 'Water Log',
+        desc: 'Daily hydration & streaks',
+        icon: 'water-outline',
+      },
+      {
+        id: 'wellbeing',
+        screenName: 'WellbeingWorkspace',
+        title: 'Wellbeing',
+        desc: 'Check-ins & daily routines',
+        icon: 'heart-outline',
+      },
+      {
+        id: 'budget',
+        screenName: 'BudgetWorkspace',
+        title: 'Budget',
+        desc: 'Monthly spending & split bills',
+        icon: 'cash-outline',
+      },
+      {
+        id: 'finance',
+        screenName: 'FinanceWorkspace',
+        title: 'Finance',
+        desc: 'Accounts, goals & cashflow',
+        icon: 'card-outline',
+      },
+    ],
   },
   {
-    id: 'timer',
-    screenName: 'FocusWorkspace',
-    title: 'Timer',
-    desc: 'Study with focus timers',
-    icon: 'timer',
-    color: '#F59E0B',
-    bgColor: 'rgba(245, 158, 11, 0.15)'
+    id: 'assistant',
+    title: 'Assistant & You',
+    accent: COLORS.textPrimary,
+    bg: 'rgba(243, 241, 236, 0.08)',
+    items: [
+      {
+        id: 'ai',
+        screenName: 'AIAssistantWorkspace',
+        title: 'AI Assistant',
+        desc: 'Smart daily planning help',
+        icon: 'sparkles-outline',
+      },
+      {
+        id: 'profile',
+        screenName: 'ProfileWorkspace',
+        title: 'Profile',
+        desc: 'ID card, badges & settings',
+        icon: 'person-outline',
+      },
+    ],
   },
-  {
-    id: 'alarm',
-    screenName: 'AlarmWorkspace',
-    title: 'Alarms',
-    desc: 'Wake up and track sleep',
-    icon: 'alarm',
-    color: '#EF4444',
-    bgColor: 'rgba(239, 68, 68, 0.15)'
-  },
-  {
-    id: 'profile',
-    screenName: 'ProfileWorkspace',
-    title: 'Profile',
-    desc: 'Manage bio and goals',
-    icon: 'person',
-    color: '#F97316',
-    bgColor: 'rgba(249, 115, 22, 0.15)'
-  },
-  {
-    id: 'notifications',
-    screenName: 'NotificationCenterWorkspace',
-    title: 'Quiet Hours',
-    desc: 'Configure quiet hours',
-    icon: 'notifications',
-    color: '#6366F1',
-    bgColor: 'rgba(99, 102, 241, 0.15)'
-  },
-  {
-    id: 'calculator',
-    screenName: 'CalculatorWorkspace',
-    title: 'Calculator',
-    desc: 'GPA and target exam calculator',
-    icon: 'calculator',
-    color: '#C2A878',
-    bgColor: 'rgba(186, 117, 23, 0.15)'
-  },
-  {
-    id: 'finance',
-    screenName: 'FinanceWorkspace',
-    title: 'Finance',
-    desc: 'Wallets, budgets & savings',
-    icon: 'card',
-    color: '#10B981',
-    bgColor: 'rgba(16, 185, 129, 0.15)'
-  },
-  {
-    id: 'wellbeing',
-    screenName: 'WellbeingWorkspace',
-    title: 'Wellbeing',
-    desc: 'Habits, hydration & routines',
-    icon: 'heart',
-    color: '#EC4899',
-    bgColor: 'rgba(236, 72, 153, 0.15)'
-  },
-  {
-    id: 'ai',
-    screenName: 'AIAssistantWorkspace',
-    title: 'AI Assistant',
-    desc: 'Privacy-first daily planning',
-    icon: 'sparkles',
-    color: '#C2A878',
-    bgColor: 'rgba(194, 168, 120, 0.15)'
-  },
-  {
-    id: 'projects',
-    screenName: 'ProjectsWorkspace',
-    title: 'Projects',
-    desc: 'Roadmaps & milestones',
-    icon: 'briefcase',
-    color: '#38BDF8',
-    bgColor: 'rgba(56, 189, 248, 0.15)'
-  }
 ];
 
 export default function WorkspaceHubModal({ visible, onClose }) {
   const navigation = useNavigation();
-  const emailPrefix = auth.currentUser?.email ? auth.currentUser.email.split('@')[0] : 'Student';
-  const [sortedModules, setSortedModules] = useState(MODULES);
+  const { width } = useWindowDimensions();
+  const tileWidth = (width - 60) / 2;
+
+  const user = auth.currentUser;
+  const fallbackName = user?.email
+    ? user.email.split('@')[0].charAt(0).toUpperCase() + user.email.split('@')[0].slice(1)
+    : 'Student';
+
+  const [displayName, setDisplayName] = useState(fallbackName);
 
   useEffect(() => {
-    if (visible) {
-      loadAccessHistory();
-    }
-  }, [visible]);
+    if (!visible || !user?.uid) return;
+    AsyncStorage.getItem(`planrova_${user.uid}_user_profile`)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed?.name && parsed.name.trim()) {
+          setDisplayName(parsed.name.trim().split(' ')[0]);
+        }
+      })
+      .catch(() => {});
+  }, [visible, user?.uid]);
 
-  const loadAccessHistory = async () => {
-    try {
-      const historyStr = await AsyncStorage.getItem('hub_recently_accessed');
-      if (historyStr) {
-        const history = JSON.parse(historyStr);
-        const sorted = [...MODULES].sort((a, b) => {
-          const idxA = history.indexOf(a.id);
-          const idxB = history.indexOf(b.id);
-          if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-          if (idxA !== -1) return -1;
-          if (idxB !== -1) return 1;
-          return 0;
-        });
-        setSortedModules(sorted);
-      } else {
-        setSortedModules(MODULES);
-      }
-    } catch (e) {
-      console.warn('Failed to load hub access history', e);
-      setSortedModules(MODULES);
-    }
-  };
-
-  const handleNavigate = async (module, action = null) => {
-    try {
-      const historyStr = await AsyncStorage.getItem('hub_recently_accessed');
-      let history = historyStr ? JSON.parse(historyStr) : [];
-      history = history.filter(id => id !== module.id);
-      history.unshift(module.id);
-      history = history.slice(0, 10);
-      await AsyncStorage.setItem('hub_recently_accessed', JSON.stringify(history));
-    } catch (e) {
-      console.warn('Failed to update hub access history', e);
-    }
+  const handleNavigate = (item, actionParam = null) => {
     onClose();
-    if (action) {
-      navigation.navigate(module.screenName, { action });
-    } else {
-      navigation.navigate(module.screenName);
-    }
+    setTimeout(() => {
+      if (actionParam) {
+        navigation.navigate(item.screenName, { action: actionParam });
+      } else {
+        navigation.navigate(item.screenName);
+      }
+    }, 100);
   };
 
   const handleLongPress = (item) => {
-    if (item.id === 'notes') {
-      Alert.alert(
-        'Quick Action',
-        'Do you want to create a new note directly?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Create Note', onPress: () => handleNavigate(item, 'new_note') }
-        ]
-      );
-    } else if (item.id === 'budget') {
-      Alert.alert(
-        'Quick Action',
-        'Do you want to log an expense directly?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Log Expense', onPress: () => handleNavigate(item, 'log_expense') }
-        ]
-      );
-    } else if (item.id === 'timer') {
-      Alert.alert(
-        'Quick Action',
-        'Do you want to start focus timer directly?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Start Timer', onPress: () => handleNavigate(item, 'start_timer') }
-        ]
-      );
+    if (item.id === 'budget') {
+      Alert.alert('Quick Action', 'Jump straight to logging an expense?', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Log Expense', onPress: () => handleNavigate(item, 'log_expense') },
+      ]);
+    } else if (item.id === 'water') {
+      Alert.alert('Quick Action', 'Jump straight to logging water?', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Log Water', onPress: () => handleNavigate(item, 'log_water') },
+      ]);
     }
   };
 
@@ -209,35 +185,52 @@ export default function WorkspaceHubModal({ visible, onClose }) {
       <SafeAreaView style={styles.container}>
         <View style={styles.header}>
           <View style={styles.headerTitleContainer}>
-            <Ionicons name="flash" size={24} color="#F3F1EC" />
-            <Text style={styles.headerTitle}>{emailPrefix}'s Hub</Text>
+            <Ionicons name="grid-outline" size={22} color={COLORS.gold} />
+            <Text style={styles.headerTitle} numberOfLines={1}>{displayName}'s Hub</Text>
           </View>
-          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-            <Ionicons name="close" size={24} color="#8B92A0" />
+          <TouchableOpacity
+            onPress={onClose}
+            style={styles.closeBtn}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel="Close hub"
+          >
+            <Ionicons name="close" size={24} color={COLORS.textSecondary} />
           </TouchableOpacity>
         </View>
-        <Text style={styles.subtitle}>Select a productivity module to expand</Text>
+        <Text style={styles.subtitle}>All tools, organized by what you need</Text>
 
-        <ScrollView contentContainerStyle={styles.gridContainer}>
-          <View style={styles.grid}>
-            {sortedModules.map((item) => (
-              <TouchableOpacity
-                key={item.id}
-                style={styles.tile}
-                onPress={() => handleNavigate(item)}
-                onLongPress={() => handleLongPress(item)}
-                activeOpacity={0.8}
-              >
-                <View style={styles.tileHeader}>
-                  <View style={[styles.tileIconBg, { backgroundColor: item.bgColor }]}>
-                    <Ionicons name={item.icon} size={18} color={item.color} />
-                  </View>
-                  <Text style={styles.tileTitle} numberOfLines={1}>{item.title}</Text>
-                </View>
-                <Text style={styles.tileDesc} numberOfLines={1}>{item.desc}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          {HUB_SECTIONS.map((section, sectionIdx) => (
+            <FadeInView
+              key={`${section.id}-${visible ? 'open' : 'closed'}`}
+              delay={sectionIdx * 55}
+              duration={280}
+              offsetY={10}
+              style={styles.sectionBlock}
+            >
+              <Text style={styles.sectionLabel}>{section.title.toUpperCase()}</Text>
+              <View style={styles.grid}>
+                {section.items.map((item) => (
+                  <PressScale
+                    key={item.id}
+                    scaleTo={0.96}
+                    style={[styles.tile, { width: tileWidth }]}
+                    onPress={() => handleNavigate(item)}
+                    onLongPress={() => handleLongPress(item)}
+                  >
+                    <View style={styles.tileHeader}>
+                      <View style={[styles.tileIconBg, { backgroundColor: section.bg }]}>
+                        <Ionicons name={item.icon} size={18} color={section.accent} />
+                      </View>
+                      <Text style={styles.tileTitle} numberOfLines={1}>{item.title}</Text>
+                    </View>
+                    <Text style={styles.tileDesc} numberOfLines={2}>{item.desc}</Text>
+                  </PressScale>
+                ))}
+              </View>
+            </FadeInView>
+          ))}
         </ScrollView>
       </SafeAreaView>
     </Modal>
@@ -245,31 +238,53 @@ export default function WorkspaceHubModal({ visible, onClose }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0F1115' },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 24, paddingBottom: 8 },
-  headerTitleContainer: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerTitle: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 24, color: '#F3F1EC' },
-  closeBtn: { padding: 4 },
-  subtitle: { fontFamily: 'PlusJakartaSans_500Medium', color: '#8B92A0', fontSize: 14, paddingHorizontal: 24, paddingBottom: 24, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' },
-  gridContainer: { padding: 24 },
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 22,
+    paddingTop: 20,
+    paddingBottom: 6,
+  },
+  headerTitleContainer: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, marginRight: 12 },
+  headerTitle: { fontFamily: FONTS.bold, fontSize: 22, color: COLORS.textPrimary, flexShrink: 1 },
+  closeBtn: { padding: 8 },
+  subtitle: {
+    fontFamily: FONTS.medium,
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    paddingHorizontal: 22,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  scrollContent: { padding: 22, paddingBottom: 40 },
+  sectionBlock: { marginBottom: 20 },
+  sectionLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    color: COLORS.textMuted,
+    letterSpacing: 1.1,
+    marginBottom: 10,
+  },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
+    rowGap: 12,
   },
   tile: {
-    backgroundColor: '#171B22',
-    borderRadius: 16,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.lg,
     padding: 14,
-    width: TILE_WIDTH,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.03)',
-    marginBottom: 16,
+    borderColor: COLORS.borderSubtle,
   },
   tileHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 8,
     gap: 8,
   },
   tileIconBg: {
@@ -280,15 +295,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   tileTitle: {
-    fontFamily: 'PlusJakartaSans_700Bold',
+    fontFamily: FONTS.bold,
     fontSize: 14,
-    color: '#F3F1EC',
+    color: COLORS.textPrimary,
     flex: 1,
   },
   tileDesc: {
-    fontFamily: 'PlusJakartaSans_400Regular',
+    fontFamily: FONTS.regular,
     fontSize: 11,
-    color: '#8B92A0',
+    color: COLORS.textSecondary,
     lineHeight: 15,
-  }
+  },
 });

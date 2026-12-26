@@ -74,10 +74,23 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun setKeepAliveEnabled(enabled: Boolean, promise: Promise) {
+        try {
+            AlarmPrefs.setKeepAliveEnabled(reactContext, enabled)
+            AlarmPrefs.logEvent(reactContext, "KEEPALIVE_TOGGLED", "enabled=$enabled")
+            AlarmKeepAliveService.sync(reactContext)
+            promise.resolve(enabled)
+        } catch (e: Exception) {
+            promise.reject("KEEPALIVE_TOGGLE_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
     fun getDiagnostics(promise: Promise) {
         try {
             val map = Arguments.createMap()
             map.putBoolean("moduleActive", true)
+            map.putBoolean("keepAliveEnabled", AlarmPrefs.isKeepAliveEnabled(reactContext))
             map.putBoolean("keepAliveRunning", AlarmPrefs.isKeepAliveRunning(reactContext))
             map.putString("manufacturer", Build.MANUFACTURER ?: "unknown")
             map.putString("brand", Build.BRAND ?: "unknown")

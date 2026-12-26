@@ -592,11 +592,11 @@ export default function DashboardScreen() {
             const updated = tasks.map(t => t.id === uncompleted.id ? { ...t, completed: true } : t);
             setTasks(updated);
             Vibration.vibrate(40);
-            Alert.alert("Success", `Marked "${uncompleted.text}" as completed!`);
+            Alert.alert("Success", `Marked "${uncompleted.title || uncompleted.text || 'task'}" as completed!`);
           } else {
             const nextTask = {
               id: Date.now().toString(),
-              text: "Quick Daily Quest Task",
+              title: "Quick Daily Quest Task",
               completed: true,
               date: todayStr
             };
@@ -913,7 +913,7 @@ export default function DashboardScreen() {
         <View style={styles.briefingCard}>
           <View style={styles.briefingHeader}>
             <Ionicons name="calendar-outline" size={20} color="#C2A878" style={{ marginRight: 8 }} />
-            <Text style={styles.briefingTitle}>Here's Your Week Ahead 📅</Text>
+            <Text style={styles.briefingTitle}>Here's Your Week Ahead</Text>
           </View>
           <Text style={styles.briefingSubtitle}>Sunday Weekly Preview ritual. Set your intentions!</Text>
           <View style={styles.briefingStatsRow}>
@@ -932,7 +932,7 @@ export default function DashboardScreen() {
               <Text style={styles.briefingStatLabel}>LECTURES</Text>
             </View>
           </View>
-          <Text style={styles.briefingQuote}>"Set your workspace targets today, grind seamlessly tomorrow."</Text>
+          <Text style={styles.briefingQuote}>"Small focused steps today build effortless momentum tomorrow."</Text>
         </View>
       );
     }
@@ -941,14 +941,16 @@ export default function DashboardScreen() {
       const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
       const todayName = weekdays[new Date().getDay()];
       const todayClasses = timetable && timetable[todayName] ? timetable[todayName] : [];
-      const nextClassText = todayClasses.length > 0 ? `${todayClasses[0].subject} at ${todayClasses[0].time.split(' - ')[0]}` : "No classes today!";
+      const nextClassText = todayClasses.length > 0
+        ? `${todayClasses[0].subject || 'Class'} at ${(todayClasses[0].time || '').split(' - ')[0] || 'scheduled time'}`
+        : "No classes today!";
       const displayTarget = hydration.target || 2000;
 
       return (
         <View style={styles.briefingCard}>
           <View style={styles.briefingHeader}>
             <Ionicons name="sunny-outline" size={20} color="#F59E0B" style={{ marginRight: 8 }} />
-            <Text style={styles.briefingTitle}>Today's Snapshot 🌅</Text>
+            <Text style={styles.briefingTitle}>Today's Snapshot</Text>
           </View>
           <Text style={styles.briefingSubtitle}>Morning briefing card ritual for {profile.name}</Text>
           <View style={styles.bulletList}>
@@ -1064,7 +1066,7 @@ export default function DashboardScreen() {
       if (todayClasses.length > 0) {
         return {
           icon: 'school-outline',
-          text: `Today's classes scheduled! Next up: ${todayClasses[0].subject} at ${todayClasses[0].time.split(' - ')[0]}.`,
+          text: `Today's classes scheduled! Next up: ${todayClasses[0].subject || 'Class'} at ${(todayClasses[0].time || '').split(' - ')[0] || 'scheduled time'}.`,
           action: () => navigation.navigate('Schedule'),
           btnText: 'View Timetable',
           color: '#7C9B7A'
@@ -1177,7 +1179,7 @@ export default function DashboardScreen() {
           {/* Mockup Greeting Banner */}
           <View style={styles.mockGreetingCard}>
             <Text style={styles.mockGreetingTitle}>
-              Good {timeOfDayProfile === 'morning' ? 'morning' : timeOfDayProfile === 'afternoon' ? 'afternoon' : timeOfDayProfile === 'evening' ? 'evening' : 'night'}, {profile.name}! 🌙
+              Good {timeOfDayProfile === 'morning' ? 'morning' : timeOfDayProfile === 'afternoon' ? 'afternoon' : timeOfDayProfile === 'evening' ? 'evening' : 'night'}, {profile.name}! {timeOfDayProfile === 'morning' ? '☀️' : timeOfDayProfile === 'afternoon' ? '🌤️' : timeOfDayProfile === 'evening' ? '🌇' : '🌙'}
             </Text>
             <Text style={styles.mockGreetingSub}>
               {timeOfDayProfile === 'night' ? 'Late night grind? ⚡' : 'Time to focus and build streaks! 🚀'}
@@ -1210,43 +1212,30 @@ export default function DashboardScreen() {
                 <Ionicons name="flame-outline" size={16} color="#10B981" />
               </View>
               <Text style={styles.mockStatValue}>
-                {habits.filter(h => h.logs && h.logs.includes(todayStr)).length}/{habits.length}
+                {habits.filter(h => (h.completionDates || h.logs || []).includes(todayStr)).length}/{habits.length}
               </Text>
               <Text style={styles.mockStatLabel}>Habits</Text>
             </View>
           </View>
 
-          {/* Wind-down hour prompts (If night) */}
+          {/* Wind-down prompt (Single clean card after 9 PM) */}
           {(() => {
             const currentHour = new Date().getHours();
             const isNight = currentHour >= 21 || currentHour < 4;
             if (!isNight) return null;
             return (
-              <View style={{ gap: 10, marginBottom: 20 }}>
-                {/* Wind-down start card */}
-                <View style={styles.mockWindDownCard}>
-                  <View style={styles.mockWindDownHeader}>
-                    <Text style={styles.mockWindDownEmoji}>🌙</Text>
-                    <View style={{ flex: 1, marginLeft: 12, marginRight: 8 }}>
-                      <Text style={styles.mockWindDownTitle}>Wind-down hour: plan tomorrow & record sleep quality.</Text>
-                      <Text style={styles.mockWindDownDesc}>Wrap up your day mindfully.</Text>
-                    </View>
-                    <TouchableOpacity style={styles.mockWindDownStartBtn} onPress={() => setShowWindDown(true)}>
-                      <Text style={styles.mockWindDownStartBtnText}>Start</Text>
-                    </TouchableOpacity>
-                  </View>
+              <TouchableOpacity
+                style={[styles.mockWindDownReadyCard, { marginBottom: 20 }]}
+                onPress={() => setShowWindDown(true)}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="moon-outline" size={20} color="#C2A878" />
+                <View style={{ flex: 1, marginLeft: 12, marginRight: 8 }}>
+                  <Text style={styles.mockWindDownReadyTitle}>Evening Wind-Down Ready</Text>
+                  <Text style={styles.mockWindDownReadyDesc}>Wrap up today, carry over tasks, and prep sleep.</Text>
                 </View>
-
-                {/* Wind-down ready card */}
-                <TouchableOpacity style={styles.mockWindDownReadyCard} onPress={() => setShowWindDown(true)}>
-                  <Text style={styles.mockWindDownEmoji}>🌙</Text>
-                  <View style={{ flex: 1, marginLeft: 12 }}>
-                    <Text style={styles.mockWindDownReadyTitle}>Wind-Down Routine Ready</Text>
-                    <Text style={styles.mockWindDownReadyDesc}>Plan tomorrow, carry-over tasks, and prep sleep.</Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={16} color="#FFE5B4" />
-                </TouchableOpacity>
-              </View>
+                <Ionicons name="chevron-forward" size={16} color="#C2A878" />
+              </TouchableOpacity>
             );
           })()}
 
@@ -1294,7 +1283,7 @@ export default function DashboardScreen() {
               {/* Quest 3 */}
               <TouchableOpacity 
                 style={styles.questItemRow} 
-                onPress={handleTapFocusQuest}
+                onPress={handleTapTasksQuest}
                 activeOpacity={0.7}
               >
                 <Ionicons 
@@ -1460,7 +1449,7 @@ export default function DashboardScreen() {
 
                 <View style={styles.gridContainer}>
                   {generateMonthDays(currentMonthDate).map((cell, index) => {
-                    const cellDateStr = cell.date.toISOString().split('T')[0];
+                    const cellDateStr = cell.date.toLocaleDateString('en-CA');
                     const cellTasks = tasks.filter(t => t.date === cellDateStr);
                     const isToday = cellDateStr === todayStr;
                     const isSelected = selectedCalendarDate === cellDateStr;
@@ -1534,7 +1523,10 @@ export default function DashboardScreen() {
                 )}
 
                 {/* Add Study Event Button */}
-                <TouchableOpacity style={styles.addStudyEventBtn}>
+                <TouchableOpacity
+                  style={styles.addStudyEventBtn}
+                  onPress={() => setSelectedCalendarDate(todayStr)}
+                >
                   <Text style={styles.addStudyEventBtnText}>+ Add Study Event</Text>
                 </TouchableOpacity>
               </View>
@@ -1871,9 +1863,9 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 6,
-    backgroundColor: 'rgba(186, 117, 23, 0.08)',
+    backgroundColor: 'rgba(194, 168, 120, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.15)',
+    borderColor: 'rgba(194, 168, 120, 0.15)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1884,7 +1876,6 @@ const styles = StyleSheet.create({
   container: { 
     flex: 1, 
     backgroundColor: '#0F1115',
-    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0
   },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 24, paddingTop: 12, paddingBottom: 8 },
   hamburger: { padding: 4 },
@@ -1898,7 +1889,7 @@ const styles = StyleSheet.create({
     padding: 24, 
     marginBottom: 24, 
     borderWidth: 1, 
-    borderColor: 'rgba(186, 117, 23, 0.15)', // Gold tinted premium border
+    borderColor: 'rgba(194, 168, 120, 0.15)', // Gold tinted premium border
     shadowColor: '#C2A878',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.04,
@@ -1909,9 +1900,9 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: 'rgba(186, 117, 23, 0.08)',
+    backgroundColor: 'rgba(194, 168, 120, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.15)',
+    borderColor: 'rgba(194, 168, 120, 0.15)',
     justifyContent: 'center',
     alignItems: 'center'
   },
@@ -1975,11 +1966,11 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(186, 117, 23, 0.1)',
+    backgroundColor: 'rgba(194, 168, 120, 0.1)',
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.2)'
+    borderColor: 'rgba(194, 168, 120, 0.2)'
   },
   scoreTitle: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 14, color: '#F3F1EC' },
   scoreSub: { fontFamily: 'PlusJakartaSans_500Medium', fontSize: 11, color: '#8B92A0', marginTop: 2 },
@@ -2050,8 +2041,8 @@ const styles = StyleSheet.create({
     opacity: 0.25
   },
   gridCellToday: {
-    backgroundColor: 'rgba(186, 117, 23, 0.08)',
-    borderColor: 'rgba(186, 117, 23, 0.2)'
+    backgroundColor: 'rgba(194, 168, 120, 0.08)',
+    borderColor: 'rgba(194, 168, 120, 0.2)'
   },
   gridCellSelected: {
     borderColor: '#C2A878',
@@ -2238,7 +2229,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: '80%',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.2)'
+    borderColor: 'rgba(194, 168, 120, 0.2)'
   },
   loginModalTitle: {
     fontFamily: 'PlusJakartaSans_700Bold',
@@ -2263,7 +2254,7 @@ const styles = StyleSheet.create({
     marginBottom: 20
   },
   loginBonusBox: {
-    backgroundColor: 'rgba(186, 117, 23, 0.1)',
+    backgroundColor: 'rgba(194, 168, 120, 0.1)',
     borderWidth: 1.5,
     borderColor: '#C2A878',
     borderRadius: 16,
@@ -2329,9 +2320,9 @@ const styles = StyleSheet.create({
     fontSize: 9
   },
   shieldCard: {
-    backgroundColor: 'rgba(186, 117, 23, 0.05)',
+    backgroundColor: 'rgba(194, 168, 120, 0.05)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.15)',
+    borderColor: 'rgba(194, 168, 120, 0.15)',
     padding: 16,
     borderRadius: 16,
     width: '100%'
@@ -2437,7 +2428,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.2)'
+    borderColor: 'rgba(194, 168, 120, 0.2)'
   },
   widgetEditTitle: {
     fontFamily: 'PlusJakartaSans_700Bold',
@@ -2460,7 +2451,7 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderWidth: 1,
     borderColor: '#C2A878',
-    backgroundColor: 'rgba(186, 117, 23, 0.03)',
+    backgroundColor: 'rgba(194, 168, 120, 0.03)',
     marginTop: 10,
     marginBottom: 30
   },
@@ -2698,9 +2689,9 @@ const styles = StyleSheet.create({
   sleepTipCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(186, 117, 23, 0.05)',
+    backgroundColor: 'rgba(194, 168, 120, 0.05)',
     borderWidth: 1,
-    borderColor: 'rgba(186, 117, 23, 0.15)',
+    borderColor: 'rgba(194, 168, 120, 0.15)',
     borderRadius: 14,
     padding: 12,
     marginTop: 16
@@ -2822,7 +2813,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-end'
   },
   quoteTipGlow: {
-    backgroundColor: 'rgba(186, 117, 23, 0.05)',
+    backgroundColor: 'rgba(194, 168, 120, 0.05)',
     borderRadius: 10,
     padding: 8,
     marginTop: 16,
@@ -2881,7 +2872,7 @@ const styles = StyleSheet.create({
   briefingCard: {
     backgroundColor: '#171B22',
     borderWidth: 1.5,
-    borderColor: 'rgba(186, 117, 23, 0.15)',
+    borderColor: 'rgba(194, 168, 120, 0.15)',
     borderRadius: 24,
     padding: 20,
     marginBottom: 20
@@ -2948,7 +2939,7 @@ const styles = StyleSheet.create({
   randomDataBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(186, 117, 23, 0.05)',
+    backgroundColor: 'rgba(194, 168, 120, 0.05)',
     borderRadius: 10,
     padding: 8
   },
@@ -3229,7 +3220,7 @@ const styles = StyleSheet.create({
   mockGreetingSub: {
     fontFamily: 'PlusJakartaSans_600SemiBold',
     fontSize: 14,
-    color: '#FF5722',
+    color: '#C2A878',
     marginTop: 4,
   },
   mockStatsRow: {
@@ -3604,7 +3595,7 @@ const styles = StyleSheet.create({
   streakPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FF5722',
+    backgroundColor: '#C2A878',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 14,

@@ -71,12 +71,16 @@ export default function NotesScreen() {
   const [currentReviewIdx, setCurrentReviewIdx] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
 
-  // 3D Card Flip animation value
-  const [animatedValue] = useState(new Animated.Value(0));
-  let flipValue = 0;
-  animatedValue.addListener(({ value: val }) => {
-    flipValue = val;
-  });
+  // 3D Card Flip animation value (ref-backed listener prevents leaks & stale resets on re-render)
+  const animatedValue = useRef(new Animated.Value(0)).current;
+  const flipValueRef = useRef(0);
+
+  useEffect(() => {
+    const listenerId = animatedValue.addListener(({ value: val }) => {
+      flipValueRef.current = val;
+    });
+    return () => animatedValue.removeListener(listenerId);
+  }, [animatedValue]);
 
   const frontInterpolate = animatedValue.interpolate({
     inputRange: [0, 180],
@@ -97,7 +101,7 @@ export default function NotesScreen() {
   });
 
   const flipCard = () => {
-    if (flipValue >= 90) {
+    if (flipValueRef.current >= 90) {
       Animated.spring(animatedValue, {
         toValue: 0,
         friction: 8,
@@ -160,7 +164,7 @@ export default function NotesScreen() {
       Alert.alert('Required Fields', 'Please fill in both Question and Answer.');
       return;
     }
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = new Date().toLocaleDateString('en-CA');
     const newCard = {
       id: Date.now().toString(),
       noteId: selectedNoteForCard ? selectedNoteForCard.id : null,
@@ -179,7 +183,7 @@ export default function NotesScreen() {
   };
 
   const handleStartReview = (reviewAll = false) => {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = new Date().toLocaleDateString('en-CA');
     const cardsToReview = reviewAll 
       ? [...flashcards]
       : flashcards.filter(c => !c.nextDueDate || c.nextDueDate <= todayStr);
@@ -206,7 +210,7 @@ export default function NotesScreen() {
 
     const nextDate = new Date();
     nextDate.setDate(nextDate.getDate() + interval);
-    const nextDueDateStr = nextDate.toISOString().split('T')[0];
+    const nextDueDateStr = nextDate.toLocaleDateString('en-CA');
 
     const updatedCards = flashcards.map(c => {
       if (c.id === currentCard.id) {
@@ -238,7 +242,7 @@ export default function NotesScreen() {
     }
   };
 
-  const todayStrForBadge = new Date().toISOString().split('T')[0];
+  const todayStrForBadge = new Date().toLocaleDateString('en-CA');
   const dueCardsCount = flashcards.filter(c => !c.nextDueDate || c.nextDueDate <= todayStrForBadge).length;
 
   // View/Edit Note Modal states
@@ -610,7 +614,7 @@ export default function NotesScreen() {
                   <TouchableOpacity onPress={() => insertMarkdown('list')} style={styles.toolbarBtn}>
                     <Text style={styles.toolbarBtnTextList}>• List</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setShowScannerModal(true)} style={[styles.toolbarBtn, { marginLeft: 'auto', backgroundColor: 'rgba(186, 117, 23, 0.15)' }]}>
+                  <TouchableOpacity onPress={() => setShowScannerModal(true)} style={[styles.toolbarBtn, { marginLeft: 'auto', backgroundColor: 'rgba(194, 168, 120, 0.15)' }]}>
                     <Ionicons name="camera-outline" size={14} color="#C2A878" />
                     <Text style={[styles.toolbarBtnTextCode, { color: '#C2A878', marginLeft: 4 }]}>Scan Whiteboard</Text>
                   </TouchableOpacity>
@@ -651,7 +655,16 @@ export default function NotesScreen() {
                <TouchableOpacity 
                  style={[styles.card, { backgroundColor: item.color || '#171B22' }]}
                  onPress={() => handleOpenViewNoteModal(item)}
-                 onLongPress={() => deleteNote(item.id)}
+                 onLongPress={() => {
+                   Alert.alert(
+                     'Delete Note',
+                     `Delete "${item.title || 'this note'}"?`,
+                     [
+                       { text: 'Cancel', style: 'cancel' },
+                       { text: 'Delete', style: 'destructive', onPress: () => deleteNote(item.id) }
+                     ]
+                   );
+                 }}
                  delayLongPress={500}
                >
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
@@ -759,7 +772,7 @@ export default function NotesScreen() {
                       : scanError === 'rate_limited'
                       ? "Daily OCR scan limit reached. Please try again tomorrow."
                       : scanError === 'network_error'
-                      ? "Groq Connection Failed: SSL/Network certification issue. Please verify internet access."
+                      ? "Unable to reach the scan service. Please check your internet connection and try again."
                       : "Could not read image. Try again?"}
                   </Text>
                   <TouchableOpacity
@@ -797,7 +810,7 @@ export default function NotesScreen() {
                   {/* AI Powered note (no key needed — handled server-side) */}
                   <View style={{ width: '100%', borderTopWidth: 1, borderColor: 'rgba(255,255,255,0.05)', marginTop: 8, paddingTop: 10 }}>
                     <Text style={{ fontFamily: 'PlusJakartaSans_500Medium', fontSize: 10, color: '#5A6070', textAlign: 'center' }}>
-                      ✦ Powered by Groq AI Vision · No setup needed
+                      AI Vision Scan · Automatic extraction
                     </Text>
                   </View>
                 </View>
@@ -936,7 +949,7 @@ export default function NotesScreen() {
                    </TouchableOpacity>
  
                    <TouchableOpacity 
-                     style={[styles.modalActionBtn, { flex: 1.2, backgroundColor: 'rgba(186, 117, 23, 0.15)', borderWidth: 1, borderColor: '#C2A878', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }]} 
+                     style={[styles.modalActionBtn, { flex: 1.2, backgroundColor: 'rgba(194, 168, 120, 0.15)', borderWidth: 1, borderColor: '#C2A878', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }]} 
                      onPress={handleMakeFlashcardFromViewer}
                    >
                      <Ionicons name="card-outline" size={15} color="#C2A878" />
@@ -1040,7 +1053,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#0F1115',
-    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
   },
   header: {
     paddingHorizontal: 24,
@@ -1196,7 +1208,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.03)',
   },
   subjectBadge: {
-    backgroundColor: 'rgba(186, 117, 23, 0.12)',
+    backgroundColor: 'rgba(194, 168, 120, 0.12)',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
@@ -1320,7 +1332,7 @@ const styles = StyleSheet.create({
     lineHeight: 18
   },
   emptyStateBtn: {
-    backgroundColor: 'rgba(186, 117, 23, 0.12)',
+    backgroundColor: 'rgba(194, 168, 120, 0.12)',
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 10,

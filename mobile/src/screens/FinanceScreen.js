@@ -3,6 +3,8 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Modal,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
+import { COLORS, FONTS } from '../theme';
+import { AnimatedProgressBar, FadeInView } from '../components/Motion';
 
 export default function FinanceScreen() {
   const [accounts, setAccounts] = useFirestoreData('finance_accounts', [
@@ -40,15 +42,20 @@ export default function FinanceScreen() {
       Alert.alert('Required', 'Please enter a title and amount');
       return;
     }
-    const amtMinor = Math.round(parseFloat(txnAmount) * 100);
+    const parsed = parseFloat(txnAmount);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      Alert.alert('Invalid Amount', 'Please enter a valid positive number.');
+      return;
+    }
+    const amtMinor = Math.round(parsed * 100);
     const newTxn = {
       id: `txn_${Date.now()}`,
       title: txnTitle.trim(),
       amountMinor: amtMinor,
-      amount: parseFloat(txnAmount),
+      amount: parsed,
       type: txnType,
       currency: 'INR',
-      transactionDate: new Date().toISOString().slice(0, 10),
+      transactionDate: new Date().toLocaleDateString('en-CA'),
       createdAt: new Date().toISOString()
     };
 
@@ -59,12 +66,12 @@ export default function FinanceScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Finance Workspace</Text>
           <TouchableOpacity style={styles.addBtn} onPress={() => setShowAddTxn(true)}>
-            <Ionicons name="add" size={20} color="#fff" />
+            <Ionicons name="add" size={20} color={COLORS.bg} />
             <Text style={styles.addBtnText}>Transaction</Text>
           </TouchableOpacity>
         </View>
@@ -73,15 +80,15 @@ export default function FinanceScreen() {
         <View style={styles.metricsRow}>
           <View style={styles.metricCard}>
             <Text style={styles.metricLabel}>Income</Text>
-            <Text style={[styles.metricValue, { color: '#10B981' }]}>₹{(totalIncome / 100).toFixed(0)}</Text>
+            <Text style={[styles.metricValue, { color: COLORS.success }]}>₹{(totalIncome / 100).toFixed(0)}</Text>
           </View>
           <View style={styles.metricCard}>
             <Text style={styles.metricLabel}>Expenses</Text>
-            <Text style={[styles.metricValue, { color: '#EF4444' }]}>₹{(totalExpense / 100).toFixed(0)}</Text>
+            <Text style={[styles.metricValue, { color: COLORS.danger }]}>₹{(totalExpense / 100).toFixed(0)}</Text>
           </View>
           <View style={styles.metricCard}>
             <Text style={styles.metricLabel}>Net</Text>
-            <Text style={[styles.metricValue, { color: totalIncome >= totalExpense ? '#10B981' : '#EF4444' }]}>
+            <Text style={[styles.metricValue, { color: totalIncome >= totalExpense ? COLORS.success : COLORS.danger }]}>
               ₹{((totalIncome - totalExpense) / 100).toFixed(0)}
             </Text>
           </View>
@@ -93,9 +100,13 @@ export default function FinanceScreen() {
             <Text style={styles.sectionTitle}>Budget Progress</Text>
             <Text style={styles.sectionBadge}>{budgetUtilization}%</Text>
           </View>
-          <View style={styles.progressBarBg}>
-            <View style={[styles.progressBarFill, { width: `${budgetUtilization}%` }]} />
-          </View>
+          <AnimatedProgressBar
+            progress={budgetUtilization}
+            height={8}
+            trackColor={COLORS.surfaceElevated}
+            fillColor={COLORS.gold}
+            style={{ marginBottom: 6 }}
+          />
           <Text style={styles.helperText}>
             Spent ₹{(totalExpense / 100).toFixed(0)} of ₹{(activeBudget.limitMinor / 100).toFixed(0)}
           </Text>
@@ -114,9 +125,13 @@ export default function FinanceScreen() {
                   <Text style={styles.goalTitle}>{g.title}</Text>
                   <Text style={styles.goalPct}>{pct}%</Text>
                 </View>
-                <View style={styles.progressBarBg}>
-                  <View style={[styles.progressBarFill, { width: `${pct}%`, backgroundColor: '#84CC16' }]} />
-                </View>
+                <AnimatedProgressBar
+                  progress={pct}
+                  height={8}
+                  trackColor={COLORS.surfaceElevated}
+                  fillColor={COLORS.success}
+                  style={{ marginBottom: 6 }}
+                />
                 <Text style={styles.helperText}>
                   ₹{(g.currentAmountMinor / 100).toFixed(0)} / ₹{(g.targetAmountMinor / 100).toFixed(0)}
                 </Text>
@@ -130,11 +145,11 @@ export default function FinanceScreen() {
           <Text style={styles.sectionTitle}>Recent Transactions</Text>
           {transactions.slice(0, 10).map(t => (
             <View key={t.id} style={styles.txnItem}>
-              <View>
-                <Text style={styles.txnTitle}>{t.title}</Text>
+              <View style={{ flex: 1, marginRight: 12 }}>
+                <Text style={styles.txnTitle} numberOfLines={1}>{t.title}</Text>
                 <Text style={styles.txnDate}>{t.transactionDate}</Text>
               </View>
-              <Text style={[styles.txnAmount, { color: t.type === 'income' ? '#10B981' : '#EF4444' }]}>
+              <Text style={[styles.txnAmount, { color: t.type === 'income' ? COLORS.success : COLORS.danger }]}>
                 {t.type === 'income' ? '+' : '-'}₹{(t.amountMinor ? t.amountMinor / 100 : (t.amount || 0)).toFixed(0)}
               </Text>
             </View>
@@ -146,7 +161,7 @@ export default function FinanceScreen() {
       </ScrollView>
 
       {/* Add Transaction Modal */}
-      <Modal visible={showAddTxn} transparent animationType="slide">
+      <Modal visible={showAddTxn} transparent animationType="slide" onRequestClose={() => setShowAddTxn(false)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>New Transaction</Text>
@@ -195,43 +210,43 @@ export default function FinanceScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0F1115' },
-  scrollContent: { padding: 16 },
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  scrollContent: { padding: 16, paddingBottom: 40 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
-  headerTitle: { fontSize: 22, fontWeight: '700', color: '#F3F1EC' },
-  addBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#3B82F6', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
-  addBtnText: { color: '#fff', fontWeight: '600', marginLeft: 4, fontSize: 13 },
+  headerTitle: { fontFamily: FONTS.bold, fontSize: 22, color: COLORS.textPrimary },
+  addBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.gold, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10 },
+  addBtnText: { fontFamily: FONTS.bold, color: COLORS.bg, marginLeft: 4, fontSize: 13 },
   metricsRow: { flexDirection: 'row', gap: 10, marginBottom: 16 },
-  metricCard: { flex: 1, backgroundColor: '#1A1D24', padding: 14, borderRadius: 10, borderWidth: 1, borderColor: '#2A2E39' },
-  metricLabel: { fontSize: 11, color: '#9CA3AF', textTransform: 'uppercase', fontWeight: '600' },
-  metricValue: { fontSize: 18, fontWeight: '700', marginTop: 4 },
-  sectionCard: { backgroundColor: '#1A1D24', padding: 16, borderRadius: 12, borderWidth: 1, borderColor: '#2A2E39', marginBottom: 16 },
+  metricCard: { flex: 1, backgroundColor: COLORS.surface, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: COLORS.border },
+  metricLabel: { fontFamily: FONTS.bold, fontSize: 10, color: COLORS.textSecondary, textTransform: 'uppercase', letterSpacing: 0.6 },
+  metricValue: { fontFamily: FONTS.bold, fontSize: 18, marginTop: 4 },
+  sectionCard: { backgroundColor: COLORS.surface, padding: 16, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, marginBottom: 16 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  sectionTitle: { fontSize: 16, fontWeight: '600', color: '#F3F1EC', marginBottom: 10 },
-  sectionBadge: { fontSize: 13, fontWeight: '700', color: '#3B82F6' },
-  progressBarBg: { height: 8, backgroundColor: '#2A2E39', borderRadius: 4, overflow: 'hidden', marginBottom: 6 },
-  progressBarFill: { height: '100%', backgroundColor: '#3B82F6', borderRadius: 4 },
-  helperText: { fontSize: 12, color: '#9CA3AF' },
+  sectionTitle: { fontFamily: FONTS.bold, fontSize: 15, color: COLORS.textPrimary, marginBottom: 10 },
+  sectionBadge: { fontFamily: FONTS.bold, fontSize: 13, color: COLORS.gold },
+  progressBarBg: { height: 8, backgroundColor: COLORS.surfaceElevated, borderRadius: 4, overflow: 'hidden', marginBottom: 6 },
+  progressBarFill: { height: '100%', backgroundColor: COLORS.gold, borderRadius: 4 },
+  helperText: { fontFamily: FONTS.medium, fontSize: 12, color: COLORS.textSecondary },
   goalItem: { marginBottom: 12 },
-  goalTitle: { fontSize: 14, fontWeight: '600', color: '#F3F1EC' },
-  goalPct: { fontSize: 12, fontWeight: '700', color: '#84CC16' },
-  txnItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#2A2E39' },
-  txnTitle: { fontSize: 14, fontWeight: '600', color: '#F3F1EC' },
-  txnDate: { fontSize: 11, color: '#9CA3AF', marginTop: 2 },
-  txnAmount: { fontSize: 15, fontWeight: '700' },
-  emptyText: { color: '#9CA3AF', fontSize: 13, textAlign: 'center', paddingVertical: 10 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center', padding: 20 },
-  modalContent: { width: '100%', backgroundColor: '#1A1D24', borderRadius: 14, padding: 20, borderWidth: 1, borderColor: '#2A2E39' },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: '#F3F1EC', marginBottom: 14 },
+  goalTitle: { fontFamily: FONTS.semiBold, fontSize: 14, color: COLORS.textPrimary },
+  goalPct: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.success },
+  txnItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: COLORS.borderSubtle },
+  txnTitle: { fontFamily: FONTS.semiBold, fontSize: 14, color: COLORS.textPrimary },
+  txnDate: { fontFamily: FONTS.medium, fontSize: 11, color: COLORS.textMuted, marginTop: 2 },
+  txnAmount: { fontFamily: FONTS.bold, fontSize: 15 },
+  emptyText: { fontFamily: FONTS.medium, color: COLORS.textSecondary, fontSize: 13, textAlign: 'center', paddingVertical: 10 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', alignItems: 'center', padding: 20 },
+  modalContent: { width: '100%', backgroundColor: COLORS.surface, borderRadius: 16, padding: 20, borderWidth: 1, borderColor: COLORS.border },
+  modalTitle: { fontFamily: FONTS.bold, fontSize: 18, color: COLORS.textPrimary, marginBottom: 14 },
   typeSelector: { flexDirection: 'row', gap: 10, marginBottom: 12 },
-  typeBtn: { flex: 1, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: '#2A2E39', alignItems: 'center' },
-  typeBtnActive: { backgroundColor: '#3B82F6', borderColor: '#3B82F6' },
-  typeBtnText: { color: '#F3F1EC', fontWeight: '600', fontSize: 13 },
-  input: { backgroundColor: '#0F1115', color: '#F3F1EC', borderWidth: 1, borderColor: '#2A2E39', borderRadius: 8, padding: 10, marginBottom: 12, fontSize: 14 },
+  typeBtn: { flex: 1, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center' },
+  typeBtnActive: { backgroundColor: COLORS.goldSoft, borderColor: COLORS.gold },
+  typeBtnText: { fontFamily: FONTS.semiBold, color: COLORS.textPrimary, fontSize: 13 },
+  input: { fontFamily: FONTS.medium, backgroundColor: COLORS.bg, color: COLORS.textPrimary, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, padding: 12, marginBottom: 12, fontSize: 14 },
   modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 10 },
-  cancelBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
-  cancelBtnText: { color: '#9CA3AF', fontWeight: '600' },
-  saveBtn: { backgroundColor: '#3B82F6', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8 },
-  saveBtnText: { color: '#fff', fontWeight: '600' }
+  cancelBtn: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10 },
+  cancelBtnText: { fontFamily: FONTS.semiBold, color: COLORS.textSecondary },
+  saveBtn: { backgroundColor: COLORS.gold, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 10 },
+  saveBtnText: { fontFamily: FONTS.bold, color: COLORS.bg }
 });
 

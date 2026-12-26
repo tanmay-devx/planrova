@@ -3,7 +3,7 @@
  * Mobile AI Assistant Screen for Planrova 2.0 (React Native + Expo).
  */
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -12,11 +12,16 @@ import {
   ScrollView,
   TextInput,
   Modal,
-  Alert
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
+import { showToast } from '../utils/toast';
+import { COLORS, FONTS } from '../theme';
 import {
   MockAIProvider,
   processAIQuery,
@@ -38,15 +43,17 @@ export default function AIAssistantScreen({ navigation }) {
   const [tasks, setTasks] = useFirestoreData('tasks', []);
 
   const [inputQuery, setInputQuery] = useState('');
+  const [isSending, setIsSending] = useState(false);
   const [settingsModalVisible, setSettingsModalVisible] = useState(false);
+  const scrollViewRef = useRef(null);
   const isEnabled = Boolean(permissions?.enabled);
 
-  const mockProvider = new MockAIProvider();
+  const mockProvider = useMemo(() => new MockAIProvider(), []);
 
   const handleSend = async () => {
-    if (!inputQuery.trim()) return;
+    if (!inputQuery.trim() || isSending) return;
     const query = inputQuery.trim();
-    setInputQuery('');
+    setIsSending(true);
 
     const userData = { tasks };
 
@@ -62,8 +69,12 @@ export default function AIAssistantScreen({ navigation }) {
       if (result.proposals?.length) {
         setProposals([...proposals, ...result.proposals]);
       }
+      setInputQuery('');
+      setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 80);
     } catch (err) {
       Alert.alert('Error', err.message);
+    } finally {
+      setIsSending(false);
     }
   };
 
@@ -74,7 +85,7 @@ export default function AIAssistantScreen({ navigation }) {
           id: `task_${Date.now()}`,
           title: payload.title,
           priority: payload.priority || 'medium',
-          dueDate: payload.dueDate || new Date().toISOString().slice(0, 10),
+          dueDate: payload.dueDate || new Date().toLocaleDateString('en-CA'),
           completed: false,
           createdAt: new Date().toISOString()
         };
@@ -87,7 +98,7 @@ export default function AIAssistantScreen({ navigation }) {
       const res = await approveAndExecuteProposal({ proposal, domainHandlers });
       if (res.executed) {
         setProposals(proposals.map(p => p.id === proposal.id ? res.proposal : p));
-        Alert.alert('Success', 'Action proposal approved and executed!');
+        showToast('Action approved & executed', 'success');
       }
     } catch (err) {
       Alert.alert('Execution Error', err.message);
@@ -100,30 +111,43 @@ export default function AIAssistantScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 80}
+      >
       {/* Header */}
       <View style={styles.headerRow}>
         <View>
           <Text style={styles.headerTitle}>AI Assistant</Text>
           <Text style={styles.headerSubtitle}>
-            {isEnabled ? '● Active (Privacy-First)' : '○ Disabled (Opt-In Required)'}
+            {isEnabled ? 'Ready' : 'Disabled — tap settings to turn on'}
           </Text>
         </View>
         <TouchableOpacity 
           style={styles.settingsBtn}
           onPress={() => setSettingsModalVisible(true)}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel="AI Privacy Settings"
         >
           <Ionicons name="settings-outline" size={20} color="#C2A878" />
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        ref={scrollViewRef}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: false })}
+      >
         {/* Daily Briefing Banner */}
         <View style={styles.briefingCard}>
           <Text style={styles.briefingTitle}>⚡ Daily Intelligence Briefing</Text>
           <Text style={styles.briefingText}>
             {isEnabled 
-              ? `You have ${tasks.filter(t => !t.completed).length} pending tasks today. Deterministic scheduling engines remain active.`
+              ? `You have ${tasks.filter(t => !t.completed).length} pending tasks today. Your schedule updates only when you approve.`
               : 'AI is disabled. Tap settings above to enable assistance.'}
           </Text>
         </View>
@@ -152,7 +176,7 @@ export default function AIAssistantScreen({ navigation }) {
                 {/* Render Attached Action Proposals */}
                 {relatedProposals.map((p, pIdx) => (
                   <View key={p.id || pIdx} style={styles.proposalCard}>
-                    <Text style={styles.proposalBadge}>⚡ PROPOSAL: {p.actionType}</Text>
+                    <Text style={styles.proposalBadge}>SUGGESTION: {(p.actionType || '').replace(/_/g, ' ')}</Text>
                     <Text style={styles.proposalSummary}>{p.summary}</Text>
                     <Text style={styles.proposalStatus}>Status: {p.approvalStatus}</Text>
 
@@ -185,19 +209,26 @@ export default function AIAssistantScreen({ navigation }) {
         <TextInput
           style={styles.inputField}
           placeholder={isEnabled ? "Type a message or task..." : "Enable AI in settings..."}
-          placeholderTextColor="#78716c"
+          placeholderTextColor="#5A6070"
           value={inputQuery}
           onChangeText={setInputQuery}
-          editable={isEnabled}
+          editable={isEnabled && !isSending}
+          returnKeyType="send"
+          onSubmitEditing={handleSend}
         />
         <TouchableOpacity 
-          style={[styles.sendBtn, !isEnabled && { opacity: 0.5 }]}
+          style={[styles.sendBtn, (!isEnabled || !inputQuery.trim() || isSending) && { opacity: 0.45 }]}
           onPress={handleSend}
-          disabled={!isEnabled}
+          disabled={!isEnabled || !inputQuery.trim() || isSending}
+          accessibilityRole="button"
+          accessibilityLabel="Send message"
         >
-          <Ionicons name="arrow-up" size={18} color="#000" />
+          {isSending
+            ? <ActivityIndicator size="small" color="#000" />
+            : <Ionicons name="arrow-up" size={18} color="#000" />}
         </TouchableOpacity>
       </View>
+      </KeyboardAvoidingView>
 
       {/* Privacy Settings Modal */}
       <Modal
@@ -211,7 +242,7 @@ export default function AIAssistantScreen({ navigation }) {
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>AI Privacy & Permissions</Text>
               <TouchableOpacity onPress={() => setSettingsModalVisible(false)}>
-                <Ionicons name="close" size={24} color="#a8a29e" />
+                <Ionicons name="close" size={24} color="#8B92A0" />
               </TouchableOpacity>
             </View>
 
@@ -229,7 +260,7 @@ export default function AIAssistantScreen({ navigation }) {
               <Ionicons 
                 name={isEnabled ? "checkbox" : "square-outline"} 
                 size={24} 
-                color={isEnabled ? "#10b981" : "#78716c"} 
+                color={isEnabled ? "#10b981" : "#5A6070"} 
               />
             </TouchableOpacity>
 
@@ -250,7 +281,7 @@ export default function AIAssistantScreen({ navigation }) {
                   <Ionicons 
                     name={isGranted ? "checkmark-circle" : "close-circle-outline"} 
                     size={20} 
-                    color={isGranted ? "#C2A878" : "#78716c"} 
+                    color={isGranted ? "#C2A878" : "#5A6070"} 
                   />
                 </TouchableOpacity>
               );
@@ -285,13 +316,14 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.06)'
   },
   headerTitle: {
+    fontFamily: FONTS.bold,
     fontSize: 22,
-    fontWeight: '800',
-    color: '#C2A878'
+    color: COLORS.gold
   },
   headerSubtitle: {
+    fontFamily: FONTS.medium,
     fontSize: 12,
-    color: '#a8a29e',
+    color: COLORS.textSecondary,
     marginTop: 2
   },
   settingsBtn: {
@@ -312,7 +344,7 @@ const styles = StyleSheet.create({
   },
   briefingTitle: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#C2A878',
     marginBottom: 4
   },
@@ -327,13 +359,13 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#fff',
     marginBottom: 6
   },
   emptySub: {
     fontSize: 12,
-    color: '#78716c',
+    color: '#5A6070',
     textAlign: 'center',
     paddingHorizontal: 30
   },
@@ -375,19 +407,19 @@ const styles = StyleSheet.create({
   },
   proposalBadge: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#C2A878',
     marginBottom: 4
   },
   proposalSummary: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#fff',
     marginBottom: 4
   },
   proposalStatus: {
     fontSize: 10,
-    color: '#a8a29e',
+    color: '#8B92A0',
     marginBottom: 10
   },
   propBtnRow: {
@@ -410,12 +442,12 @@ const styles = StyleSheet.create({
   },
   btnTextDark: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#000'
   },
   btnTextDanger: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#ef4444'
   },
   inputBar: {
@@ -460,7 +492,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 17,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#C2A878'
   },
   toggleRow: {
@@ -473,17 +505,17 @@ const styles = StyleSheet.create({
   },
   toggleTitle: {
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#fff'
   },
   toggleSub: {
     fontSize: 11,
-    color: '#a8a29e'
+    color: '#8B92A0'
   },
   sectionHeader: {
     fontSize: 11,
-    fontWeight: '700',
-    color: '#78716c',
+    fontFamily: 'PlusJakartaSans_700Bold',
+    color: '#5A6070',
     textTransform: 'uppercase',
     marginTop: 14,
     marginBottom: 8
@@ -496,7 +528,7 @@ const styles = StyleSheet.create({
   },
   categoryName: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: 'PlusJakartaSans_600SemiBold',
     color: '#d6d3d1'
   },
   closeBtn: {
@@ -508,7 +540,7 @@ const styles = StyleSheet.create({
   },
   closeBtnText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: 'PlusJakartaSans_700Bold',
     color: '#000'
   }
 });
