@@ -14,13 +14,13 @@ As required by **P3** of the Planrova Release Roadmap, Planrova 2.0 has been sys
 
 ### Build Artifact Details:
 - **Build Status:** **`FINISHED` (SUCCESS)**
-- **Build ID:** `724e55cb-0229-446f-89ea-c232728cefac`
+- **Build ID:** `fe51e6bc-7d6a-4ead-8fdc-71ca0405d9af`
 - **Application ID:** `com.planrova.app`
 - **Version:** `1.0.0` (Version Code `1`)
-- **Direct APK Download URL:** [Download Planrova 2.0 APK](https://expo.dev/artifacts/eas/p0N1I-1yXa_3UOHnklEhYgNLqHP_JhRTYrICkJc97UU.apk)
-- **EAS Dashboard Record:** [https://expo.dev/accounts/tanmay041/projects/mobile/builds/724e55cb-0229-446f-89ea-c232728cefac](https://expo.dev/accounts/tanmay041/projects/mobile/builds/724e55cb-0229-446f-89ea-c232728cefac)
-- **Git Commit:** `79fb1a20d4c86f9c5c4e847aea8d710adb6e8678`
-- **Fingerprint Hash:** `bbd3b32287398b902df929c1a243bc6a806d7db8`
+- **Direct APK Download URL:** [Download Planrova 2.0 APK](https://expo.dev/artifacts/eas/81vTTqGwQ_XGZxWpxWCGp0Gr58M2tkwaIdcXrua4WBo.apk)
+- **EAS Dashboard Record:** [https://expo.dev/accounts/tanmay041/projects/mobile/builds/fe51e6bc-7d6a-4ead-8fdc-71ca0405d9af](https://expo.dev/accounts/tanmay041/projects/mobile/builds/fe51e6bc-7d6a-4ead-8fdc-71ca0405d9af)
+- **Git Commit:** `69c2118166e2bff0bb9d398b0d93a5aa60fd132b`
+- **Fingerprint Hash:** `183059cbf1e9e0c736fb67e4f609788db9c7ce81`
 
 ---
 
@@ -74,7 +74,7 @@ As required by **P3** of the Planrova Release Roadmap, Planrova 2.0 has been sys
 
 1. **Download the APK:**
    - Tap the direct link from your Android phone:  
-     **[Download Planrova 2.0 Standalone APK](https://expo.dev/artifacts/eas/p0N1I-1yXa_3UOHnklEhYgNLqHP_JhRTYrICkJc97UU.apk)**
+     **[Download Planrova 2.0 Standalone APK](https://expo.dev/artifacts/eas/81vTTqGwQ_XGZxWpxWCGp0Gr58M2tkwaIdcXrua4WBo.apk)**
 2. **Install APK:**
    - Open the downloaded `.apk` file from your notification panel or File Manager.
    - When prompted, grant "Install unknown apps" permission for your browser/file manager.
