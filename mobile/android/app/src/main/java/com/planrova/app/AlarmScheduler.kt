@@ -1,13 +1,14 @@
 package com.planrova.app
 
+import android.app.ActivityOptions
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.util.Log
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -35,7 +36,7 @@ object AlarmScheduler {
                         val parts = wakeTime.split(":")
                         val hour = parts[0].toIntOrNull() ?: 6
                         val minute = parts[1].toIntOrNull() ?: 30
-                        
+
                         val ringtoneObj = legacyObj.optJSONObject("wakeRingtone")
                         val ringtoneKey = ringtoneObj?.optString("assetKey", "lofi") ?: "lofi"
 
@@ -71,50 +72,58 @@ object AlarmScheduler {
         return null
     }
 
-    fun scheduleAlarm(context: Context, id: String, triggerTimeMillis: Long) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, AlarmReceiver::class.java).apply {
+    private fun buildAlarmReceiverIntent(context: Context, id: String): Intent {
+        return Intent(context, AlarmReceiver::class.java).apply {
             action = "com.planrova.app.ACTION_ALARM"
+            data = Uri.parse("planrova://alarm/$id")
             putExtra("alarm_id", id)
         }
+    }
+
+    fun scheduleAlarm(context: Context, id: String, triggerTimeMillis: Long) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = buildAlarmReceiverIntent(context, id)
 
         val requestCode = id.hashCode()
         val pendingIntent = PendingIntent.getBroadcast(
             context,
             requestCode,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-                // Fallback to inexact doze-immune alarm if permission is missing
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    alarmManager.setAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP,
-                        triggerTimeMillis,
-                        pendingIntent
-                    )
-                } else {
-                    alarmManager.set(
-                        AlarmManager.RTC_WAKEUP,
-                        triggerTimeMillis,
-                        pendingIntent
-                    )
-                }
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerTimeMillis,
+                    pendingIntent
+                )
                 Log.w("AlarmScheduler", "Exact alarm permission not granted. Scheduled inexact fallback alarm for $id")
                 return
             }
 
-            // Create a pending intent to open the app when the user taps on the alarm status info
-            val showIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            // PendingIntent shown if user taps the system clock alarm indicator
+            val showIntent = Intent(context, AlarmActivity::class.java).apply {
+                data = Uri.parse("planrova://alarm/$id")
+                putExtra("alarm_id", id)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val showOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ActivityOptions.makeBasic()
+                    .setPendingIntentCreatorBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                    .toBundle()
+            } else {
+                null
             }
             val showPendingIntent = PendingIntent.getActivity(
                 context,
                 requestCode + 99,
                 showIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                showOptions
             )
 
             val alarmClockInfo = AlarmManager.AlarmClockInfo(triggerTimeMillis, showPendingIntent)
@@ -123,19 +132,11 @@ object AlarmScheduler {
         } catch (e: SecurityException) {
             Log.e("AlarmScheduler", "SecurityException scheduling exact alarm. Trying inexact fallback...", e)
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    alarmManager.setAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP,
-                        triggerTimeMillis,
-                        pendingIntent
-                    )
-                } else {
-                    alarmManager.set(
-                        AlarmManager.RTC_WAKEUP,
-                        triggerTimeMillis,
-                        pendingIntent
-                    )
-                }
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerTimeMillis,
+                    pendingIntent
+                )
             } catch (ex: Exception) {
                 Log.e("AlarmScheduler", "Inexact fallback scheduling failed", ex)
             }
@@ -144,15 +145,13 @@ object AlarmScheduler {
 
     fun cancelAlarm(context: Context, id: String) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, AlarmReceiver::class.java).apply {
-            action = "com.planrova.app.ACTION_ALARM"
-        }
+        val intent = buildAlarmReceiverIntent(context, id)
         val requestCode = id.hashCode()
         val pendingIntent = PendingIntent.getBroadcast(
             context,
             requestCode,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
         )
         if (pendingIntent != null) {
             alarmManager.cancel(pendingIntent)
@@ -164,14 +163,12 @@ object AlarmScheduler {
     fun calculateNextTriggerTime(hour: Int, minute: Int, days: List<Int>): Long {
         val calendar = Calendar.getInstance()
         val now = System.currentTimeMillis()
-        
+
         calendar.set(Calendar.HOUR_OF_DAY, hour)
         calendar.set(Calendar.MINUTE, minute)
         calendar.set(Calendar.SECOND, 0)
         calendar.set(Calendar.MILLISECOND, 0)
 
-        // If alarm time is in the past for today or days list is empty,
-        // and we have no recurrence, schedule for tomorrow.
         if (days.isEmpty()) {
             if (calendar.timeInMillis <= now) {
                 calendar.add(Calendar.DAY_OF_YEAR, 1)
@@ -179,7 +176,6 @@ object AlarmScheduler {
             return calendar.timeInMillis
         }
 
-        // Repeating days: 1 = Sunday, 2 = Monday, ..., 7 = Saturday (Calendar constants)
         val currentDayOfWeek = calendar.get(Calendar.DAY_OF_WEEK)
         var minDiff = Int.MAX_VALUE
 
@@ -217,7 +213,7 @@ object AlarmScheduler {
                     }
                     rootObj.put("alarmsList", updatedCustomArray)
                 }
-                
+
                 val legacyObj = rootObj.optJSONObject("alarms")
                 if (legacyObj != null && id == "legacy-wake") {
                     legacyObj.put("wakeEnabled", false)
@@ -287,7 +283,7 @@ object AlarmScheduler {
                         val parts = wakeTime.split(":")
                         val hour = parts[0].toIntOrNull() ?: 6
                         val minute = parts[1].toIntOrNull() ?: 30
-                        
+
                         val ringtoneObj = legacyObj.optJSONObject("wakeRingtone")
                         val ringtoneKey = ringtoneObj?.optString("assetKey", "lofi") ?: "lofi"
 
@@ -299,7 +295,7 @@ object AlarmScheduler {
                             put("label", "Wake Up")
                             put("mission", legacyObj.optString("wakeMission", "none"))
                             put("ringtone", ringtoneKey)
-                            put("days", JSONArray(listOf(1, 2, 3, 4, 5, 6, 7))) // daily
+                            put("days", JSONArray(listOf(1, 2, 3, 4, 5, 6, 7)))
                             put("snoozeTime", 5)
                         }
                         alarmsList.add(legacyAlarm)
@@ -312,7 +308,6 @@ object AlarmScheduler {
                 }
             }
 
-            // Cancel all first
             for (alarmObj in alarmsList) {
                 val id = alarmObj.optString("id", "")
                 if (id.isNotEmpty()) {
@@ -320,14 +315,13 @@ object AlarmScheduler {
                 }
             }
 
-            // Schedule enabled ones
             for (alarmObj in alarmsList) {
                 val id = alarmObj.optString("id", "")
                 val enabled = alarmObj.optBoolean("enabled", false)
                 if (enabled && id.isNotEmpty()) {
                     val hour = alarmObj.optInt("hour", 0)
                     val minute = alarmObj.optInt("minute", 0)
-                    
+
                     val daysArray = alarmObj.optJSONArray("days")
                     val daysList = mutableListOf<Int>()
                     if (daysArray != null) {
@@ -335,7 +329,7 @@ object AlarmScheduler {
                             daysList.add(daysArray.getInt(j))
                         }
                     }
-                    
+
                     val triggerTime = calculateNextTriggerTime(hour, minute, daysList)
                     scheduleAlarm(context, id, triggerTime)
                 }

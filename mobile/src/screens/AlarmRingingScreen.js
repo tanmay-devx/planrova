@@ -392,8 +392,6 @@ export default function AlarmRingingScreen() {
     );
   };
 
-  if (!fontsLoaded) return null;
-
   const activeMission = alarmDetails?.mission || 'none';
   const alarmLabel = alarmDetails?.label || 'Alarm';
 

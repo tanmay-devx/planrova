@@ -139,7 +139,11 @@ export default function AlarmScreen() {
     canScheduleExactAlarms: true,
     areNotificationsEnabled: true,
     isIgnoringBatteryOptimizations: true,
-    canDrawOverlays: true
+    canDrawOverlays: true,
+    canUseFullScreenIntent: true,
+    isXiaomiDevice: false,
+    canShowOnLockScreenMiui: true,
+    canBackgroundStartMiui: true
   });
 
   const checkNativePermissions = async () => {
@@ -1494,7 +1498,10 @@ export default function AlarmScreen() {
           (!permissionStatus.canScheduleExactAlarms ||
            !permissionStatus.areNotificationsEnabled ||
            !permissionStatus.isIgnoringBatteryOptimizations ||
-           !permissionStatus.canDrawOverlays)
+           !permissionStatus.canDrawOverlays ||
+           !permissionStatus.canUseFullScreenIntent ||
+           !permissionStatus.canShowOnLockScreenMiui ||
+           !permissionStatus.canBackgroundStartMiui)
         ) && (
           <View style={styles.permissionWarningCard}>
             <View style={styles.permissionWarningHeader}>
@@ -1502,10 +1509,25 @@ export default function AlarmScreen() {
               <Text style={styles.permissionWarningTitle}>Permissions Configuration Required</Text>
             </View>
             <Text style={styles.permissionWarningDesc}>
-              To make sure alarms ring on time and display wake-up missions even when the screen is locked, please enable:
+              To guarantee full-screen alarm popups even when the app is cleared from Recents and the phone is locked, please enable:
             </Text>
             
             <View style={styles.permissionStatusList}>
+              {!permissionStatus.canUseFullScreenIntent && (
+                <View style={styles.permissionStatusRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.permissionName}>📱 Full-Screen Alarm Notifications</Text>
+                    <Text style={styles.permissionExplain}>Required on Android 14+ to auto-pop alarms on lock screen.</Text>
+                  </View>
+                  <TouchableOpacity 
+                    style={styles.permissionActionBtn}
+                    onPress={() => AlarmModule.requestFullScreenIntentPermission()}
+                  >
+                    <Text style={styles.permissionActionText}>Allow</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
               {!permissionStatus.canScheduleExactAlarms && (
                 <View style={styles.permissionStatusRow}>
                   <View style={{ flex: 1 }}>
@@ -1540,7 +1562,7 @@ export default function AlarmScreen() {
                 <View style={styles.permissionStatusRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.permissionName}>⚡ Ignore Battery Optimization</Text>
-                    <Text style={styles.permissionExplain}>Allows alarm activity when screen is off.</Text>
+                    <Text style={styles.permissionExplain}>Allows alarm activity when app is closed and screen is off.</Text>
                   </View>
                   <TouchableOpacity 
                     style={styles.permissionActionBtn}
@@ -1554,8 +1576,8 @@ export default function AlarmScreen() {
               {!permissionStatus.canDrawOverlays && (
                 <View style={styles.permissionStatusRow}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.permissionName}>📺 Draw Over Other Apps (Overlay)</Text>
-                    <Text style={styles.permissionExplain}>Needed to show mission screen over lockscreen.</Text>
+                    <Text style={styles.permissionName}>📺 Display Over Other Apps (Overlay)</Text>
+                    <Text style={styles.permissionExplain}>Auto-pops alarm screen even if unlocked or app cleared.</Text>
                   </View>
                   <TouchableOpacity 
                     style={styles.permissionActionBtn}
@@ -1565,12 +1587,27 @@ export default function AlarmScreen() {
                   </TouchableOpacity>
                 </View>
               )}
+
+              {(!permissionStatus.canShowOnLockScreenMiui || !permissionStatus.canBackgroundStartMiui) && (
+                <View style={styles.permissionStatusRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.permissionName}>🛡️ Lockscreen & Background Pop-up (MIUI)</Text>
+                    <Text style={styles.permissionExplain}>Enable "Show on Lock screen" & "Display pop-up windows while running in background".</Text>
+                  </View>
+                  <TouchableOpacity 
+                    style={styles.permissionActionBtn}
+                    onPress={() => AlarmModule.requestMiuiPermission()}
+                  >
+                    <Text style={styles.permissionActionText}>Fix</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
             
             <View style={styles.oemSettingsTipContainer}>
               <Text style={styles.oemSettingsTipText}>
-                ⚠️ OEM Devices (Xiaomi, POCO, Vivo, Oppo, OnePlus, Huawei):
-                To prevent the system from killing your alarms when you close the app, you must configure Autostart and Lock Screen permissions:
+                ⚠️ OEM Devices (Xiaomi, POCO, Vivo, Oppo, Realme, OnePlus, Samsung):
+                To prevent the OS from blocking alarm popups after clearing Recents, enable Autostart & Lockscreen Display:
               </Text>
               
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
@@ -1581,15 +1618,48 @@ export default function AlarmScreen() {
                   <Text style={styles.oemSettingsBtnText}>1. Enable Autostart 🚀</Text>
                 </TouchableOpacity>
 
-                {Platform.OS === 'android' && (
-                  <TouchableOpacity 
-                    style={styles.oemSettingsBtn}
-                    onPress={() => AlarmModule.requestMiuiPermission()}
-                  >
-                    <Text style={styles.oemSettingsBtnText}>2. Allow Lockscreen Display (MIUI) 📺</Text>
-                  </TouchableOpacity>
-                )}
+                <TouchableOpacity 
+                  style={styles.oemSettingsBtn}
+                  onPress={() => AlarmModule.requestMiuiPermission()}
+                >
+                  <Text style={styles.oemSettingsBtnText}>2. Lockscreen & BG Pop-up 📺</Text>
+                </TouchableOpacity>
               </View>
+            </View>
+          </View>
+        )}
+
+        {Platform.OS === 'android' &&
+          permissionStatus.canScheduleExactAlarms &&
+          permissionStatus.areNotificationsEnabled &&
+          permissionStatus.isIgnoringBatteryOptimizations &&
+          permissionStatus.canDrawOverlays &&
+          permissionStatus.canUseFullScreenIntent &&
+          permissionStatus.canShowOnLockScreenMiui &&
+          permissionStatus.canBackgroundStartMiui && (
+          <View style={[styles.oemSettingsTipContainer, { marginBottom: 16 }]}>
+            <Text style={styles.oemSettingsTipText}>
+              ✅ Core alarm permissions granted. On Xiaomi/Oppo/Realme/Vivo phones, verify Autostart & Lockscreen pop-up stay enabled so cleared alarms pop up full-screen:
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+              <TouchableOpacity 
+                style={styles.oemSettingsBtn}
+                onPress={() => AlarmModule.requestAutostartPermission()}
+              >
+                <Text style={styles.oemSettingsBtnText}>Autostart Settings 🚀</Text>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={styles.oemSettingsBtn}
+                onPress={() => AlarmModule.requestFullScreenIntentPermission()}
+              >
+                <Text style={styles.oemSettingsBtnText}>Full-Screen Alerts 📱</Text>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={styles.oemSettingsBtn}
+                onPress={() => AlarmModule.requestMiuiPermission()}
+              >
+                <Text style={styles.oemSettingsBtnText}>Other Permissions 🛡️</Text>
+              </TouchableOpacity>
             </View>
           </View>
         )}
