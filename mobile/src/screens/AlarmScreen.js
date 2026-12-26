@@ -1743,6 +1743,9 @@ export default function AlarmScreen() {
                   Scheduler: {alarmDiag.lastScheduleSummary || '—'}
                 </Text>
                 <Text style={styles.oemSettingsTipText}>
+                  Keep-Alive Service: {alarmDiag.keepAliveRunning ? '🟢 Running (:alarm)' : '⚪ Stopped'}
+                </Text>
+                <Text style={styles.oemSettingsTipText}>
                   Device: {alarmDiag.manufacturer} {alarmDiag.model} (Android {alarmDiag.androidRelease})
                 </Text>
               </View>

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { calculateHabitStreaks, normalizeHabit } from '../shared/domain/entities/habit.schema.js';
 import { migrateHabitsToCanonical } from '../shared/domain/migrations/habit.migration.js';
 
@@ -54,7 +54,14 @@ describe('Habit Deterministic Streaks & Canonical Migration', () => {
         h_read: ['2026-11-13', '2026-11-14'] // Web logs (overlap on 13, new on 14)
       };
 
-      const migrated = migrateHabitsToCanonical(legacyHabits, legacyLogsMap);
+      vi.useFakeTimers();
+      vi.setSystemTime(refDate);
+      let migrated;
+      try {
+        migrated = migrateHabitsToCanonical(legacyHabits, legacyLogsMap);
+      } finally {
+        vi.useRealTimers();
+      }
       expect(migrated.length).toBe(1);
 
       const habit = migrated[0];

@@ -625,5 +625,6 @@ class AlarmService : Service() {
         AlarmPrefs.clearActiveAlarm(this)
         sendBroadcast(Intent("com.planrova.app.ACTION_DISMISS_UI").setPackage(packageName))
         AlarmPrefs.logEvent(this, "SERVICE_DESTROYED", "id=$alarmId")
+        AlarmKeepAliveService.sync(this)
     }
 }

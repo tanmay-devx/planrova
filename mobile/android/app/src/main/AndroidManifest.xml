@@ -2,6 +2,7 @@
   <uses-permission android:name="android.permission.CAMERA"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -40,7 +41,10 @@
       </intent-filter>
     </activity>
     <activity android:name=".AlarmActivity" android:process=":alarm" android:showWhenLocked="true" android:turnScreenOn="true" android:showForAllUsers="true" android:directBootAware="true" android:taskAffinity="" android:theme="@style/Theme.App.Alarm" android:launchMode="singleInstance" android:excludeFromRecents="true" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:windowSoftInputMode="adjustResize" android:screenOrientation="portrait" android:exported="false"/>
-    <service android:name=".AlarmService" android:process=":alarm" android:directBootAware="true" android:foregroundServiceType="mediaPlayback" android:exported="false"/>
+    <service android:name=".AlarmService" android:process=":alarm" android:stopWithTask="false" android:directBootAware="true" android:foregroundServiceType="mediaPlayback" android:exported="false"/>
+    <service android:name=".AlarmKeepAliveService" android:process=":alarm" android:stopWithTask="false" android:directBootAware="true" android:foregroundServiceType="specialUse" android:exported="false">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps scheduled user alarms reliable when app is cleared from Recent Apps"/>
+    </service>
     <receiver android:name=".AlarmReceiver" android:process=":alarm" android:directBootAware="true" android:exported="false"/>
     <receiver android:name=".AlarmActionReceiver" android:process=":alarm" android:directBootAware="true" android:exported="false"/>
     <receiver android:name=".BootReceiver" android:process=":alarm" android:directBootAware="true" android:exported="true">

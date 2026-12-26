@@ -38,6 +38,7 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         try {
             AlarmPrefs.saveAlarmsJson(reactContext, alarmsJson)
             val summary = AlarmScheduler.rescheduleAllAlarms(reactContext)
+            AlarmKeepAliveService.sync(reactContext)
             promise.resolve(summary)
         } catch (e: Exception) {
             AlarmPrefs.logEvent(reactContext, "SAVE_ERROR", e.message ?: "unknown")
@@ -57,9 +58,11 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
                 label = "Test Alarm (${safeSeconds}s)",
                 mission = mission.ifBlank { "none" },
                 ringtone = "lofi",
-                snoozeMinutes = 1
+                snoozeMinutes = 1,
+                triggerAtMs = triggerAt
             )
             val ok = AlarmScheduler.scheduleAlarm(reactContext, id, triggerAt)
+            AlarmKeepAliveService.sync(reactContext)
             if (ok) {
                 promise.resolve("Test alarm set for ${safeSeconds}s from now")
             } else {
@@ -75,6 +78,7 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         try {
             val map = Arguments.createMap()
             map.putBoolean("moduleActive", true)
+            map.putBoolean("keepAliveRunning", AlarmPrefs.isKeepAliveRunning(reactContext))
             map.putString("manufacturer", Build.MANUFACTURER ?: "unknown")
             map.putString("brand", Build.BRAND ?: "unknown")
             map.putString("model", Build.MODEL ?: "unknown")

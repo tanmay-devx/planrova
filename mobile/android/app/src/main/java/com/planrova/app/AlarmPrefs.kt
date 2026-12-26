@@ -172,7 +172,8 @@ object AlarmPrefs {
         label: String,
         mission: String,
         ringtone: String,
-        snoozeMinutes: Int
+        snoozeMinutes: Int,
+        triggerAtMs: Long = 0L
     ) {
         synchronized(fileLock) {
             val st = readState(context)
@@ -185,11 +186,70 @@ object AlarmPrefs {
                     put("mission", mission)
                     put("ringtone", ringtone)
                     put("snoozeTime", snoozeMinutes)
+                    put("triggerAtMs", triggerAtMs)
                     put("enabled", true)
                 }
             )
             st.put("test_alarms", tests)
             writeState(context, st)
+        }
+    }
+
+    fun getPendingTestAlarms(context: Context): List<Pair<String, Long>> {
+        synchronized(fileLock) {
+            val now = System.currentTimeMillis()
+            val st = readState(context)
+            val tests = st.optJSONObject("test_alarms") ?: return emptyList()
+            val out = mutableListOf<Pair<String, Long>>()
+            val keys = tests.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val obj = tests.optJSONObject(key) ?: continue
+                val triggerAt = obj.optLong("triggerAtMs", 0L)
+                if (triggerAt > now - 5_000L) {
+                    out.add(Pair(key, triggerAt))
+                }
+            }
+            return out
+        }
+    }
+
+    fun setNextScheduledAlarm(context: Context, id: String, triggerAtMs: Long) {
+        synchronized(fileLock) {
+            val st = readState(context)
+            if (id.isBlank() || triggerAtMs <= 0L) {
+                st.remove("next_alarm_id")
+                st.remove("next_alarm_ms")
+            } else {
+                st.put("next_alarm_id", id)
+                st.put("next_alarm_ms", triggerAtMs)
+            }
+            writeState(context, st)
+        }
+    }
+
+    fun getNextScheduledAlarm(context: Context): Pair<String, Long>? {
+        synchronized(fileLock) {
+            val st = readState(context)
+            val id = st.optString("next_alarm_id", "")
+            val ms = st.optLong("next_alarm_ms", 0L)
+            return if (id.isNotEmpty() && ms > 0L) Pair(id, ms) else null
+        }
+    }
+
+    fun setKeepAliveRunning(context: Context, running: Boolean) {
+        synchronized(fileLock) {
+            val st = readState(context)
+            st.put("keepalive_running", running)
+            st.put("keepalive_updated_at", System.currentTimeMillis())
+            writeState(context, st)
+        }
+    }
+
+    fun isKeepAliveRunning(context: Context): Boolean {
+        synchronized(fileLock) {
+            val st = readState(context)
+            return st.optBoolean("keepalive_running", false)
         }
     }
 

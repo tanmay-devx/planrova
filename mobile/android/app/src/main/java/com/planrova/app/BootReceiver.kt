@@ -14,6 +14,7 @@ class BootReceiver : BroadcastReceiver() {
             action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
             val summary = AlarmScheduler.rescheduleAllAlarms(context)
+            AlarmKeepAliveService.sync(context)
             AlarmPrefs.logEvent(context, "BOOT_RESCHEDULED", "action=$action | $summary")
         }
     }

@@ -340,6 +340,7 @@ object AlarmScheduler {
         val alarmsJsonString = AlarmPrefs.getAlarmsJson(context)
         var scheduledCount = 0
         var earliestTime = Long.MAX_VALUE
+        var earliestId = ""
         try {
             val alarmsList = mutableListOf<JSONObject>()
             if (alarmsJsonString.trim().startsWith("{")) {
@@ -407,9 +408,18 @@ object AlarmScheduler {
                     val triggerTime = calculateNextTriggerTime(hour, minute, daysList)
                     if (scheduleAlarm(context, id, triggerTime)) {
                         scheduledCount += 1
-                        if (triggerTime < earliestTime) earliestTime = triggerTime
+                        if (triggerTime < earliestTime) {
+                            earliestTime = triggerTime
+                            earliestId = id
+                        }
                     }
                 }
+            }
+
+            if (scheduledCount > 0 && earliestTime < Long.MAX_VALUE) {
+                AlarmPrefs.setNextScheduledAlarm(context, earliestId, earliestTime)
+            } else {
+                AlarmPrefs.setNextScheduledAlarm(context, "", 0L)
             }
 
             val summary = if (scheduledCount > 0 && earliestTime < Long.MAX_VALUE) {
