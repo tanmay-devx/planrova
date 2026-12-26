@@ -14,13 +14,13 @@ As required by **P3** of the Planrova Release Roadmap, Planrova 2.0 has been sys
 
 ### Build Artifact Details:
 - **Build Status:** **`FINISHED` (SUCCESS)**
-- **Build ID:** `5b7dbcbc-f8d4-4a6d-a16f-30c10652ecc9`
+- **Build ID:** `fe5e5a9a-4187-4664-9a8f-c0b106bc0337`
 - **Application ID:** `com.planrova.app`
 - **Version:** `1.0.0` (Version Code `1`)
-- **Direct APK Download URL:** [Download Planrova 2.0 APK](https://expo.dev/artifacts/eas/5eAuEtSDIuPHe_BsrJirxRR-9dTyIrmSplJU8HBBZ2o.apk)
-- **EAS Dashboard Record:** [https://expo.dev/accounts/tanmay041/projects/mobile/builds/5b7dbcbc-f8d4-4a6d-a16f-30c10652ecc9](https://expo.dev/accounts/tanmay041/projects/mobile/builds/5b7dbcbc-f8d4-4a6d-a16f-30c10652ecc9)
-- **Git Commit:** `9d0e5eb709ec810d9cd5f2921e51cb3dd257758f`
-- **Fingerprint Hash:** `644d0e160706caa3d7fe83c149a6aeed9922e1d6`
+- **Direct APK Download URL:** [Download Planrova 2.0 APK](https://expo.dev/artifacts/eas/mv_Bg3ILnmXKKNc5EoXDqQisPL2_Mqq34DEbkL6rlzg.apk)
+- **EAS Dashboard Record:** [https://expo.dev/accounts/tanmay041/projects/mobile/builds/fe5e5a9a-4187-4664-9a8f-c0b106bc0337](https://expo.dev/accounts/tanmay041/projects/mobile/builds/fe5e5a9a-4187-4664-9a8f-c0b106bc0337)
+- **Git Commit:** `c1e6ac2c6507dd3f55e3b8060230f80235f23539`
+- **Fingerprint Hash:** `2185e520fcfc1a3bb70cd21c6bb155ab1399bc6e`
 
 ---
 
@@ -74,13 +74,17 @@ As required by **P3** of the Planrova Release Roadmap, Planrova 2.0 has been sys
 
 1. **Download the APK:**
    - Tap the direct link from your Android phone:  
-     **[Download Planrova 2.0 Standalone APK](https://expo.dev/artifacts/eas/5eAuEtSDIuPHe_BsrJirxRR-9dTyIrmSplJU8HBBZ2o.apk)**
+     **[Download Planrova 2.0 Standalone APK](https://expo.dev/artifacts/eas/mv_Bg3ILnmXKKNc5EoXDqQisPL2_Mqq34DEbkL6rlzg.apk)**
 2. **Install APK:**
    - Open the downloaded `.apk` file from your notification panel or File Manager.
    - When prompted, grant "Install unknown apps" permission for your browser/file manager.
-3. **Grant Alarm & Notification Permissions:**
-   - Upon first launch, grant notification permissions when prompted.
-   - Verify that "Alarms & Reminders" permission is enabled in **Settings > Apps > Planrova > Alarms & reminders**.
+3. **Grant Alarm & Full-Screen Permissions (Important on Android 14+ & OEMs):**
+   - Open the **Alarms** tab in Planrova and grant any prompted permissions:
+     - **Full-Screen Alarm Notifications** (`ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT` on Android 14+)
+     - **Display Over Other Apps (Overlay)** (enables Alarmy-style popup over unlocked apps & OEM lock screens)
+     - **Alarms & Reminders** (`SCHEDULE_EXACT_ALARM`)
+     - **Ignore Battery Optimization**
+     - **Autostart & MIUI Lockscreen Display** (if on Xiaomi/POCO/Redmi/Oppo/Realme/Vivo)
 4. **Test Locked & Closed Alarm:**
    - In Planrova, navigate to the Alarms tab and set an alarm for 2 minutes from now.
    - Swipe Planrova away from the Recent Apps list.
