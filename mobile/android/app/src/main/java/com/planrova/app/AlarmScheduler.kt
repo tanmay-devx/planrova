@@ -10,15 +10,18 @@ import android.os.Build
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 object AlarmScheduler {
-    private const val PREFS_NAME = "com.planrova.app.ALARM_PREFS"
-    private const val ALARMS_KEY = "alarms"
+    private val displayFormat = SimpleDateFormat("EEE, MMM d HH:mm:ss", Locale.getDefault())
 
     fun getAlarmDetails(context: Context, id: String): JSONObject? {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val alarmsJsonString = prefs.getString(ALARMS_KEY, "[]") ?: "[]"
+        AlarmPrefs.getTestAlarm(context, id)?.let { return it }
+
+        val alarmsJsonString = AlarmPrefs.getAlarmsJson(context)
         try {
             val alarmsList = mutableListOf<JSONObject>()
             if (alarmsJsonString.trim().startsWith("{")) {
@@ -48,7 +51,7 @@ object AlarmScheduler {
                             put("label", "Wake Up")
                             put("mission", legacyObj.optString("wakeMission", "none"))
                             put("ringtone", ringtoneKey)
-                            put("days", JSONArray(listOf(1, 2, 3, 4, 5, 6, 7))) // daily
+                            put("days", JSONArray(listOf(1, 2, 3, 4, 5, 6, 7)))
                             put("snoozeTime", 5)
                         }
                         alarmsList.add(legacyAlarm)
@@ -68,6 +71,7 @@ object AlarmScheduler {
             }
         } catch (e: Exception) {
             Log.e("AlarmScheduler", "Error reading alarm details for $id", e)
+            AlarmPrefs.logEvent(context, "READ_ERROR", "id=$id err=${e.message}")
         }
         return null
     }
@@ -80,7 +84,7 @@ object AlarmScheduler {
         }
     }
 
-    fun scheduleAlarm(context: Context, id: String, triggerTimeMillis: Long) {
+    fun scheduleAlarm(context: Context, id: String, triggerTimeMillis: Long): Boolean {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = buildAlarmReceiverIntent(context, id)
 
@@ -91,6 +95,7 @@ object AlarmScheduler {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val formattedTime = synchronized(displayFormat) { displayFormat.format(Date(triggerTimeMillis)) }
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
@@ -99,11 +104,10 @@ object AlarmScheduler {
                     triggerTimeMillis,
                     pendingIntent
                 )
-                Log.w("AlarmScheduler", "Exact alarm permission not granted. Scheduled inexact fallback alarm for $id")
-                return
+                AlarmPrefs.logEvent(context, "SCHEDULED_INEXACT", "id=$id at=$formattedTime (exact alarm denied)")
+                return true
             }
 
-            // PendingIntent shown if user taps the system clock alarm indicator
             val showIntent = Intent(context, AlarmActivity::class.java).apply {
                 data = Uri.parse("planrova://alarm/$id")
                 putExtra("alarm_id", id)
@@ -128,18 +132,26 @@ object AlarmScheduler {
 
             val alarmClockInfo = AlarmManager.AlarmClockInfo(triggerTimeMillis, showPendingIntent)
             alarmManager.setAlarmClock(alarmClockInfo, pendingIntent)
-            Log.d("AlarmScheduler", "Scheduled AlarmClock alarm for $id at $triggerTimeMillis")
+            AlarmPrefs.logEvent(context, "SCHEDULED_EXACT", "id=$id at=$formattedTime (setAlarmClock)")
+            return true
         } catch (e: SecurityException) {
-            Log.e("AlarmScheduler", "SecurityException scheduling exact alarm. Trying inexact fallback...", e)
-            try {
+            Log.e("AlarmScheduler", "SecurityException scheduling exact alarm", e)
+            return try {
                 alarmManager.setAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
                     triggerTimeMillis,
                     pendingIntent
                 )
+                AlarmPrefs.logEvent(context, "SCHEDULED_FALLBACK", "id=$id at=$formattedTime err=${e.message}")
+                true
             } catch (ex: Exception) {
-                Log.e("AlarmScheduler", "Inexact fallback scheduling failed", ex)
+                AlarmPrefs.logEvent(context, "SCHEDULE_FAILED", "id=$id err=${ex.message}")
+                false
             }
+        } catch (e: Exception) {
+            Log.e("AlarmScheduler", "Unexpected error scheduling alarm $id", e)
+            AlarmPrefs.logEvent(context, "SCHEDULE_FAILED", "id=$id err=${e.message}")
+            return false
         }
     }
 
@@ -196,8 +208,11 @@ object AlarmScheduler {
     }
 
     fun disableAlarmInPrefs(context: Context, id: String) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val alarmsJsonString = prefs.getString(ALARMS_KEY, "[]") ?: "[]"
+        if (AlarmPrefs.getTestAlarm(context, id) != null) {
+            AlarmPrefs.clearTestAlarm(context, id)
+            return
+        }
+        val alarmsJsonString = AlarmPrefs.getAlarmsJson(context)
         try {
             if (alarmsJsonString.trim().startsWith("{")) {
                 val rootObj = JSONObject(alarmsJsonString)
@@ -219,7 +234,7 @@ object AlarmScheduler {
                     legacyObj.put("wakeEnabled", false)
                     rootObj.put("alarms", legacyObj)
                 }
-                prefs.edit().putString(ALARMS_KEY, rootObj.toString()).apply()
+                AlarmPrefs.saveAlarmsJson(context, rootObj.toString())
             } else {
                 val alarmsArray = JSONArray(alarmsJsonString)
                 val updatedArray = JSONArray()
@@ -230,11 +245,10 @@ object AlarmScheduler {
                     }
                     updatedArray.put(alarmObj)
                 }
-                prefs.edit().putString(ALARMS_KEY, updatedArray.toString()).apply()
+                AlarmPrefs.saveAlarmsJson(context, updatedArray.toString())
             }
-            Log.d("AlarmScheduler", "Disabled one-time alarm $id in SharedPreferences")
         } catch (e: Exception) {
-            Log.e("AlarmScheduler", "Error disabling alarm in prefs for $id", e)
+            AlarmPrefs.logEvent(context, "DISABLE_ERROR", "id=$id err=${e.message}")
         }
     }
 
@@ -242,6 +256,11 @@ object AlarmScheduler {
         val alarmDetails = getAlarmDetails(context, id) ?: return
         val enabled = alarmDetails.optBoolean("enabled", false)
         if (!enabled) return
+
+        // One-time test alarm should never reschedule
+        if (AlarmPrefs.getTestAlarm(context, id) != null) {
+            return
+        }
 
         val hour = alarmDetails.optInt("hour", 0)
         val minute = alarmDetails.optInt("minute", 0)
@@ -256,16 +275,15 @@ object AlarmScheduler {
         if (daysList.isNotEmpty()) {
             val nextTime = calculateNextTriggerTime(hour, minute, daysList)
             scheduleAlarm(context, id, nextTime)
-            Log.d("AlarmScheduler", "Scheduled next repeating occurrence for $id at $nextTime")
         } else {
             disableAlarmInPrefs(context, id)
         }
     }
 
-    fun rescheduleAllAlarms(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val alarmsJsonString = prefs.getString(ALARMS_KEY, "[]") ?: "[]"
-        Log.d("AlarmScheduler", "Rescheduling all active alarms from prefs...")
+    fun rescheduleAllAlarms(context: Context): String {
+        val alarmsJsonString = AlarmPrefs.getAlarmsJson(context)
+        var scheduledCount = 0
+        var earliestTime = Long.MAX_VALUE
         try {
             val alarmsList = mutableListOf<JSONObject>()
             if (alarmsJsonString.trim().startsWith("{")) {
@@ -331,11 +349,27 @@ object AlarmScheduler {
                     }
 
                     val triggerTime = calculateNextTriggerTime(hour, minute, daysList)
-                    scheduleAlarm(context, id, triggerTime)
+                    if (scheduleAlarm(context, id, triggerTime)) {
+                        scheduledCount += 1
+                        if (triggerTime < earliestTime) earliestTime = triggerTime
+                    }
                 }
             }
+
+            val summary = if (scheduledCount > 0 && earliestTime < Long.MAX_VALUE) {
+                val fmt = synchronized(displayFormat) { displayFormat.format(Date(earliestTime)) }
+                "$scheduledCount active alarm(s) scheduled. Next: $fmt"
+            } else {
+                "0 active alarms scheduled"
+            }
+            AlarmPrefs.setLastScheduleSummary(context, summary)
+            return summary
         } catch (e: Exception) {
-            Log.e("AlarmScheduler", "Error rescheduling alarms", e)
+            val msg = "Reschedule error: ${e.message}"
+            Log.e("AlarmScheduler", msg, e)
+            AlarmPrefs.logEvent(context, "RESCHEDULE_ERROR", msg)
+            AlarmPrefs.setLastScheduleSummary(context, msg)
+            return msg
         }
     }
 }

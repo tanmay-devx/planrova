@@ -14,7 +14,6 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
-import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
@@ -71,7 +70,6 @@ class AlarmService : Service() {
     override fun onCreate() {
         super.onCreate()
         instanceRef = WeakReference(this)
-        Log.d("AlarmService", "AlarmService created")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -79,23 +77,12 @@ class AlarmService : Service() {
         alarmId = id
         activeAlarmId = id
         isRinging = true
-        Log.d("AlarmService", "AlarmService started for alarm $id")
 
-        getSharedPreferences("com.planrova.app.ALARM_PREFS", Context.MODE_PRIVATE)
-            .edit()
-            .putString("active_alarm_id", id)
-            .putLong("active_alarm_at", System.currentTimeMillis())
-            .apply()
-
+        AlarmPrefs.setActiveAlarm(this, id)
         acquireServiceWakeLock()
-
-        // Schedule next repeating alarm or disable one-time alarm immediately
         AlarmScheduler.scheduleNextOccurrenceOfAlarm(this, id)
-
-        // 1. Create Notification Channel
         createNotificationChannel()
 
-        // 2. Build Fullscreen Pending Intent with explicit BAL permission for Android 14/15/16
         val fullScreenIntent = buildAlarmActivityIntent(id)
         val fullScreenOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ActivityOptions.makeBasic()
@@ -114,7 +101,6 @@ class AlarmService : Service() {
             fullScreenOptions
         )
 
-        // 3. Build Dismiss & Snooze Pending Intents for Notification Actions
         val dismissIntent = Intent(this, AlarmActionReceiver::class.java).apply {
             action = "com.planrova.app.ACTION_DISMISS"
             data = Uri.parse("planrova://dismiss/$id")
@@ -139,7 +125,6 @@ class AlarmService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Read saved alarm details
         val alarmDetails = AlarmScheduler.getAlarmDetails(this, id)
         val alarmLabel = alarmDetails?.optString("label")?.takeIf { it.isNotEmpty() } ?: "Alarm"
         val alarmMission = alarmDetails?.optString("mission")?.takeIf { it.isNotEmpty() } ?: "none"
@@ -149,13 +134,13 @@ class AlarmService : Service() {
         val smallIconRes = resources.getIdentifier("notification_icon", "drawable", packageName)
             .takeIf { it != 0 } ?: applicationContext.applicationInfo.icon
 
-        // 4. Build Notification
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(smallIconRes)
             .setContentTitle(alarmLabel)
-            .setContentText("Alarm is ringing! Tap to complete mission.")
+            .setContentText("Alarm is ringing! Tap to open.")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setFullScreenIntent(fullScreenPendingIntent, true)
             .setContentIntent(fullScreenPendingIntent)
             .setOngoing(true)
@@ -165,7 +150,6 @@ class AlarmService : Service() {
             .addAction(0, "Dismiss", dismissPendingIntent)
             .build()
 
-        // 5. Start Foreground Service
         var fgsSuccess = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
@@ -176,12 +160,12 @@ class AlarmService : Service() {
                 )
                 fgsSuccess = true
             } catch (e: Exception) {
-                Log.e("AlarmService", "Failed to start FGS with mediaPlayback type, trying standard FGS", e)
+                AlarmPrefs.logEvent(this, "FGS_TYPE_RETRY", e.message ?: "unknown")
                 try {
                     startForeground(NOTIFICATION_ID, notification)
                     fgsSuccess = true
                 } catch (ex: Exception) {
-                    Log.e("AlarmService", "Failed to start standard FGS as well", ex)
+                    AlarmPrefs.logEvent(this, "FGS_FAILED", ex.message ?: "unknown")
                 }
             }
         } else {
@@ -189,21 +173,20 @@ class AlarmService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
                 fgsSuccess = true
             } catch (e: Exception) {
-                Log.e("AlarmService", "Failed to start FGS below Android Q", e)
+                AlarmPrefs.logEvent(this, "FGS_FAILED", e.message ?: "unknown")
             }
         }
 
         if (!fgsSuccess) {
-            Log.e("AlarmService", "Failed to transition service into Foreground. Stopping self to avoid ANR/system crash.")
             stopSelf()
             return START_NOT_STICKY
         }
 
-        // 6. Launch AlarmActivity + schedule watchdog/overlay fallback for OEM/unlocked/cold-start reliability
+        AlarmPrefs.logEvent(this, "SERVICE_STARTED", "id=$id label=$alarmLabel mission=$alarmMission")
+
         launchAlarmActivity(fullScreenIntent)
         scheduleActivityWatchdog(id, alarmLabel, alarmMission, snoozeMinutes, fullScreenIntent, fullScreenPendingIntent)
 
-        // 7. Play Alarm Sound & Vibration
         playAlarmSound(ringtoneKey)
         startVibration()
 
@@ -235,9 +218,8 @@ class AlarmService : Service() {
             } else {
                 startActivity(intent)
             }
-            Log.d("AlarmService", "AlarmActivity startActivity invoked from AlarmService")
         } catch (e: Exception) {
-            Log.w("AlarmService", "startActivity from AlarmService failed or restricted", e)
+            AlarmPrefs.logEvent(this, "SERVICE_ACT_BLOCKED", e.message ?: "unknown")
         }
     }
 
@@ -251,10 +233,9 @@ class AlarmService : Service() {
     ) {
         mainHandler.removeCallbacksAndMessages(null)
 
-        // Step 1 (650ms): Retry launching AlarmActivity if it hasn't resumed yet
+        // Retry at 500ms if pure native AlarmActivity hasn't resumed yet
         mainHandler.postDelayed({
             if (!isRinging || AlarmActivity.isActive) return@postDelayed
-            Log.d("AlarmService", "AlarmActivity not active at 650ms; retrying launch")
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     val sendOpts = ActivityOptions.makeBasic()
@@ -267,22 +248,20 @@ class AlarmService : Service() {
                     fullScreenPendingIntent.send()
                 }
             } catch (e: Exception) {
-                Log.w("AlarmService", "PendingIntent send retry failed", e)
+                AlarmPrefs.logEvent(this, "PI_RETRY_FAILED", e.message ?: "unknown")
             }
             launchAlarmActivity(fullScreenIntent)
-        }, 650L)
+        }, 500L)
 
-        // Step 2 (1400ms): If Android/OEM still blocked Activity (e.g. phone unlocked or MIUI BG popup denied),
-        // display a native full-screen TYPE_APPLICATION_OVERLAY over everything when overlay permission is granted.
+        // At 1200ms, show native full-screen TYPE_APPLICATION_OVERLAY if OEM/unlocked state blocked Activity
         mainHandler.postDelayed({
             if (!isRinging || AlarmActivity.isActive) return@postDelayed
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
-                Log.w("AlarmService", "AlarmActivity still not active at 1400ms; showing native full-screen overlay fallback")
                 showFallbackOverlay(id, label, mission, snoozeMinutes, fullScreenIntent)
             } else {
-                Log.w("AlarmService", "Overlay permission not granted and AlarmActivity blocked; relying on FSI notification")
+                AlarmPrefs.logEvent(this, "OVERLAY_DENIED", "AlarmActivity blocked and overlay not granted")
             }
-        }, 1400L)
+        }, 1200L)
     }
 
     private fun dp(value: Int): Int {
@@ -346,9 +325,8 @@ class AlarmService : Service() {
             gravity = Gravity.CENTER
         }
 
-        val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
         val timeView = TextView(this).apply {
-            text = timeText
+            text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
             setTextColor(Color.parseColor("#F3F1EC"))
             textSize = 60f
             typeface = Typeface.DEFAULT_BOLD
@@ -367,7 +345,7 @@ class AlarmService : Service() {
 
         val subtitleView = TextView(this).apply {
             text = if (mission != "none") {
-                "Wake-up mission active (${mission.uppercase(Locale.getDefault())}). Open mission to stop."
+                "Wake-up mission active (${mission.uppercase(Locale.getDefault())}). Tap below to complete."
             } else {
                 "Tap Dismiss to stop or Snooze to rest."
             }
@@ -377,43 +355,37 @@ class AlarmService : Service() {
             setPadding(0, 0, 0, dp(36))
         }
 
-        val primaryBtnBg = GradientDrawable().apply {
-            setColor(Color.parseColor("#C2A878"))
-            cornerRadius = dp(16).toFloat()
-        }
         val primaryBtn = Button(this).apply {
             text = if (mission != "none") "Start Wake-Up Mission" else "Open Full Alarm"
             setTextColor(Color.parseColor("#0F1115"))
             textSize = 16f
             typeface = Typeface.DEFAULT_BOLD
-            background = primaryBtnBg
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#C2A878"))
+                cornerRadius = dp(16).toFloat()
+            }
             isAllCaps = false
             setPadding(dp(24), dp(16), dp(24), dp(16))
             setOnClickListener {
-                // User interaction on an overlay grants full foreground Activity launch privileges
                 launchAlarmActivity(fullScreenIntent)
                 removeFallbackOverlayOnMainThread()
             }
         }
-
         val primaryParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            bottomMargin = dp(14)
-        }
+        ).apply { bottomMargin = dp(14) }
 
-        val snoozeBtnBg = GradientDrawable().apply {
-            setColor(Color.parseColor("#171B22"))
-            setStroke(dp(1), Color.parseColor("#2A303C"))
-            cornerRadius = dp(16).toFloat()
-        }
         val snoozeBtn = Button(this).apply {
             text = "Snooze ($snoozeMinutes min)"
             setTextColor(Color.parseColor("#F3F1EC"))
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-            background = snoozeBtnBg
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#171B22"))
+                setStroke(dp(1), Color.parseColor("#2A303C"))
+                cornerRadius = dp(16).toFloat()
+            }
             isAllCaps = false
             setPadding(dp(24), dp(14), dp(24), dp(14))
             setOnClickListener {
@@ -427,9 +399,7 @@ class AlarmService : Service() {
         val snoozeParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            bottomMargin = dp(14)
-        }
+        ).apply { bottomMargin = dp(14) }
 
         container.addView(badgeView)
         container.addView(timeView)
@@ -439,35 +409,38 @@ class AlarmService : Service() {
         container.addView(snoozeBtn, snoozeParams)
 
         if (mission == "none") {
-            val dismissBtnBg = GradientDrawable().apply {
-                setColor(Color.parseColor("#E11D48"))
-                cornerRadius = dp(16).toFloat()
-            }
             val dismissBtn = Button(this).apply {
                 text = "Dismiss Alarm"
                 setTextColor(Color.WHITE)
                 textSize = 15f
                 typeface = Typeface.DEFAULT_BOLD
-                background = dismissBtnBg
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#E11D48"))
+                    cornerRadius = dp(16).toFloat()
+                }
                 isAllCaps = false
                 setPadding(dp(24), dp(14), dp(24), dp(14))
                 setOnClickListener {
+                    AlarmPrefs.logEvent(this@AlarmService, "DISMISSED", "id=$id via=overlay")
+                    AlarmPrefs.clearTestAlarm(this@AlarmService, id)
                     stopSelf()
                 }
             }
-            val dismissParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+            container.addView(
+                dismissBtn,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
             )
-            container.addView(dismissBtn, dismissParams)
         }
 
         try {
             windowManager.addView(container, params)
             fallbackOverlayView = container
-            Log.d("AlarmService", "Fallback overlay displayed successfully")
+            AlarmPrefs.logEvent(this, "OVERLAY_SHOWN", "id=$id")
         } catch (e: Exception) {
-            Log.e("AlarmService", "Failed to add fallback overlay view", e)
+            AlarmPrefs.logEvent(this, "OVERLAY_FAILED", e.message ?: "unknown")
         }
     }
 
@@ -482,7 +455,6 @@ class AlarmService : Service() {
                 } else {
                     windowManager?.removeView(view)
                 }
-                Log.d("AlarmService", "Removed fallback overlay view")
             } catch (e: Exception) {
                 Log.w("AlarmService", "Error removing fallback overlay view", e)
             }
@@ -506,9 +478,7 @@ class AlarmService : Service() {
 
     private fun releaseServiceWakeLock() {
         try {
-            serviceWakeLock?.let {
-                if (it.isHeld) it.release()
-            }
+            serviceWakeLock?.let { if (it.isHeld) it.release() }
         } catch (e: Exception) {
             // ignore
         }
@@ -531,9 +501,9 @@ class AlarmService : Service() {
                 isLooping = true
                 prepare()
                 start()
-                Log.d("AlarmService", "Playing alarm ringtone: $uri")
+                AlarmPrefs.logEvent(this@AlarmService, "SOUND_PLAYING", "uri=$uri")
             } catch (e: Exception) {
-                Log.e("AlarmService", "Failed to play ringtone, falling back to default alarm ringtone", e)
+                AlarmPrefs.logEvent(this@AlarmService, "SOUND_FALLBACK", e.message ?: "unknown")
                 try {
                     reset()
                     setDataSource(this@AlarmService, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
@@ -547,7 +517,7 @@ class AlarmService : Service() {
                     prepare()
                     start()
                 } catch (e2: Exception) {
-                    Log.e("AlarmService", "Default alarm fallback failed as well", e2)
+                    AlarmPrefs.logEvent(this@AlarmService, "SOUND_FAILED", e2.message ?: "unknown")
                 }
             }
         }
@@ -574,9 +544,7 @@ class AlarmService : Service() {
     private fun stopAlarmSound() {
         mediaPlayer?.let {
             try {
-                if (it.isPlaying) {
-                    it.stop()
-                }
+                if (it.isPlaying) it.stop()
             } catch (e: Exception) {
                 // ignore
             }
@@ -589,8 +557,7 @@ class AlarmService : Service() {
         stopVibration()
         val vibratorService = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vibratorManager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                vibratorManager?.defaultVibrator
+                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
             } else {
                 @Suppress("DEPRECATION")
                 getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
@@ -626,8 +593,8 @@ class AlarmService : Service() {
             ).apply {
                 description = "Full-screen wake-up alarm alerts for Planrova"
                 enableLights(true)
-                enableVibration(false) // Vibrate handled manually
-                setSound(null, null) // Audio played directly via USAGE_ALARM MediaPlayer
+                enableVibration(false)
+                setSound(null, null)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 try {
                     setBypassDnd(true)
@@ -651,14 +618,8 @@ class AlarmService : Service() {
         releaseServiceWakeLock()
         isRinging = false
         activeAlarmId = null
-
-        getSharedPreferences("com.planrova.app.ALARM_PREFS", Context.MODE_PRIVATE)
-            .edit()
-            .remove("active_alarm_id")
-            .remove("active_alarm_at")
-            .apply()
-
+        AlarmPrefs.clearActiveAlarm(this)
         sendBroadcast(Intent("com.planrova.app.ACTION_DISMISS_UI").setPackage(packageName))
-        Log.d("AlarmService", "AlarmService destroyed")
+        AlarmPrefs.logEvent(this, "SERVICE_DESTROYED", "id=$alarmId")
     }
 }

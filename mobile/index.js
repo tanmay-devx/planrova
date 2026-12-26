@@ -1,12 +1,7 @@
 import { registerRootComponent } from 'expo';
-import { AppRegistry } from 'react-native';
 
 import App from './App';
-import AlarmRingingScreen from './src/screens/AlarmRingingScreen';
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);
-// It also ensures that whether you load the app in Expo Go or in a native build,
-// the environment is set up appropriately
+// Note: AlarmActivity is now 100% pure native Android Kotlin (no JS runtime required).
 registerRootComponent(App);
-
-AppRegistry.registerComponent('AlarmRinging', () => AlarmRingingScreen);

@@ -17,7 +17,12 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.module.annotations.ReactModule
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
+@ReactModule(name = "AlarmModule")
 class AlarmModule(private val reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
 
@@ -25,83 +30,115 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun getAlarms(promise: Promise) {
-        val prefs = reactContext.getSharedPreferences("com.planrova.app.ALARM_PREFS", Context.MODE_PRIVATE)
-        val alarmsJson = prefs.getString("alarms", "[]")
-        promise.resolve(alarmsJson)
+        promise.resolve(AlarmPrefs.getAlarmsJson(reactContext))
     }
 
     @ReactMethod
     fun saveAlarms(alarmsJson: String, promise: Promise) {
-        Log.d("AlarmModule", "saveAlarms JSON: $alarmsJson")
-        val prefs = reactContext.getSharedPreferences("com.planrova.app.ALARM_PREFS", Context.MODE_PRIVATE)
-        prefs.edit().putString("alarms", alarmsJson).apply()
+        try {
+            AlarmPrefs.saveAlarmsJson(reactContext, alarmsJson)
+            val summary = AlarmScheduler.rescheduleAllAlarms(reactContext)
+            promise.resolve(summary)
+        } catch (e: Exception) {
+            AlarmPrefs.logEvent(reactContext, "SAVE_ERROR", e.message ?: "unknown")
+            promise.reject("SAVE_ALARMS_ERROR", e.message, e)
+        }
+    }
 
-        Thread {
-            AlarmScheduler.rescheduleAllAlarms(reactContext)
-        }.start()
+    @ReactMethod
+    fun scheduleTestAlarm(seconds: Int, mission: String, promise: Promise) {
+        try {
+            val safeSeconds = seconds.coerceIn(5, 120)
+            val id = "test-${System.currentTimeMillis()}"
+            val triggerAt = System.currentTimeMillis() + (safeSeconds * 1000L)
+            AlarmPrefs.saveTestAlarm(
+                reactContext,
+                id = id,
+                label = "Test Alarm (${safeSeconds}s)",
+                mission = mission.ifBlank { "none" },
+                ringtone = "lofi",
+                snoozeMinutes = 1
+            )
+            val ok = AlarmScheduler.scheduleAlarm(reactContext, id, triggerAt)
+            if (ok) {
+                promise.resolve("Test alarm set for ${safeSeconds}s from now")
+            } else {
+                promise.reject("TEST_ALARM_FAILED", "AlarmManager rejected test alarm. Check logs.")
+            }
+        } catch (e: Exception) {
+            promise.reject("TEST_ALARM_ERROR", e.message, e)
+        }
+    }
 
+    @ReactMethod
+    fun getDiagnostics(promise: Promise) {
+        try {
+            val map = Arguments.createMap()
+            map.putBoolean("moduleActive", true)
+            map.putString("manufacturer", Build.MANUFACTURER ?: "unknown")
+            map.putString("brand", Build.BRAND ?: "unknown")
+            map.putString("model", Build.MODEL ?: "unknown")
+            map.putInt("sdkInt", Build.VERSION.SDK_INT)
+            map.putString("androidRelease", Build.VERSION.RELEASE ?: "unknown")
+            map.putString("lastScheduleSummary", AlarmPrefs.getLastScheduleSummary(reactContext))
+
+            val alarmManager = reactContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val nextClock = alarmManager.nextAlarmClock
+            if (nextClock != null) {
+                val fmt = SimpleDateFormat("EEE, MMM d HH:mm:ss", Locale.getDefault())
+                map.putString("osNextAlarm", fmt.format(Date(nextClock.triggerTime)))
+                map.putDouble("osNextAlarmMs", nextClock.triggerTime.toDouble())
+            } else {
+                map.putString("osNextAlarm", "NONE")
+                map.putDouble("osNextAlarmMs", 0.0)
+            }
+
+            val logsArr = Arguments.createArray()
+            for (line in AlarmPrefs.getLogs(reactContext)) {
+                logsArr.pushString(line)
+            }
+            map.putArray("logs", logsArr)
+            promise.resolve(map)
+        } catch (e: Exception) {
+            promise.reject("DIAG_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun clearDiagnostics(promise: Promise) {
+        AlarmPrefs.clearLogs(reactContext)
         promise.resolve(true)
     }
 
     @ReactMethod
+    fun consumePendingXpDelta(promise: Promise) {
+        promise.resolve(AlarmPrefs.consumePendingXpDelta(reactContext))
+    }
+
+    @ReactMethod
     fun stopRinging(promise: Promise) {
-        Log.d("AlarmModule", "stopRinging called")
-        reactContext.getSharedPreferences("com.planrova.app.ALARM_PREFS", Context.MODE_PRIVATE)
-            .edit()
-            .remove("active_alarm_id")
-            .remove("active_alarm_at")
-            .apply()
-        val intent = Intent(reactContext, AlarmService::class.java)
-        reactContext.stopService(intent)
+        AlarmPrefs.clearActiveAlarm(reactContext)
+        reactContext.stopService(Intent(reactContext, AlarmService::class.java))
         promise.resolve(true)
     }
 
     @ReactMethod
     fun snoozeAlarm(alarmId: String, snoozeMinutes: Int, promise: Promise) {
-        Log.d("AlarmModule", "snoozeAlarm called for $alarmId with interval $snoozeMinutes mins")
         val snoozeTriggerTime = System.currentTimeMillis() + (snoozeMinutes * 60 * 1000L)
-
-        Thread {
-            AlarmScheduler.scheduleAlarm(reactContext, alarmId, snoozeTriggerTime)
-        }.start()
-
-        reactContext.getSharedPreferences("com.planrova.app.ALARM_PREFS", Context.MODE_PRIVATE)
-            .edit()
-            .remove("active_alarm_id")
-            .remove("active_alarm_at")
-            .apply()
-
-        val intent = Intent(reactContext, AlarmService::class.java)
-        reactContext.stopService(intent)
+        AlarmScheduler.scheduleAlarm(reactContext, alarmId, snoozeTriggerTime)
+        AlarmPrefs.clearActiveAlarm(reactContext)
+        reactContext.stopService(Intent(reactContext, AlarmService::class.java))
         promise.resolve(true)
     }
 
     @ReactMethod
     fun getTriggeredAlarm(promise: Promise) {
-        val activity = reactContext.currentActivity
-        if (activity is AlarmActivity) {
-            val fromIntent = activity.intent?.getStringExtra("alarm_id")
-            if (!fromIntent.isNullOrEmpty()) {
-                promise.resolve(fromIntent)
-                return
-            }
-        }
-
         val activeFromService = AlarmService.activeAlarmId
         if (!activeFromService.isNullOrEmpty()) {
             promise.resolve(activeFromService)
             return
         }
-
-        val prefs = reactContext.getSharedPreferences("com.planrova.app.ALARM_PREFS", Context.MODE_PRIVATE)
-        val storedId = prefs.getString("active_alarm_id", null)
-        val storedAt = prefs.getLong("active_alarm_at", 0L)
-        if (!storedId.isNullOrEmpty() && (System.currentTimeMillis() - storedAt) < 5 * 60_000L) {
-            promise.resolve(storedId)
-            return
-        }
-
-        promise.resolve(null)
+        promise.resolve(AlarmPrefs.getActiveAlarmId(reactContext))
     }
 
     private fun isXiaomiOrMiui(): Boolean {
@@ -133,7 +170,6 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
             ) as Int
             result == AppOpsManager.MODE_ALLOWED
         } catch (e: Exception) {
-            // If reflection isn't supported on this HyperOS/ROM build, don't block with false positive
             true
         }
     }
@@ -142,7 +178,6 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
     fun checkPermissions(promise: Promise) {
         val map = Arguments.createMap()
 
-        // 1. Exact Alarm Permission (Android 12+)
         var canScheduleExact = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val alarmManager = reactContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -150,11 +185,9 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         }
         map.putBoolean("canScheduleExactAlarms", canScheduleExact)
 
-        // 2. Notifications Permission
         val notificationsEnabled = NotificationManagerCompat.from(reactContext).areNotificationsEnabled()
         map.putBoolean("areNotificationsEnabled", notificationsEnabled)
 
-        // 3. Battery Optimizations Disabled
         val pm = reactContext.getSystemService(Context.POWER_SERVICE) as PowerManager
         var isIgnoringBattery = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -162,14 +195,12 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         }
         map.putBoolean("isIgnoringBatteryOptimizations", isIgnoringBattery)
 
-        // 4. Overlay / System Alert Window Permission
         var canDrawOverlays = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             canDrawOverlays = Settings.canDrawOverlays(reactContext)
         }
         map.putBoolean("canDrawOverlays", canDrawOverlays)
 
-        // 5. Full-Screen Intent Permission (Android 14+ / API 34+)
         var canUseFullScreenIntent = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val nm = reactContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -177,7 +208,6 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         }
         map.putBoolean("canUseFullScreenIntent", canUseFullScreenIntent)
 
-        // 6. MIUI / HyperOS Special Background Pop-up & Lockscreen checks
         val isXiaomi = isXiaomiOrMiui()
         map.putBoolean("isXiaomiDevice", isXiaomi)
         map.putBoolean("canShowOnLockScreenMiui", checkMiuiOp(10020))
@@ -212,7 +242,7 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
                 reactContext.startActivity(intent)
                 return
             } catch (e: Exception) {
-                Log.w("AlarmModule", "ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT failed, falling back to notification settings", e)
+                Log.w("AlarmModule", "ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT failed, falling back", e)
             }
         }
         try {
@@ -274,9 +304,7 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
             reactContext.startActivity(intent)
-            Log.d("AlarmModule", "Opened MIUI permission editor successfully")
         } catch (e: Exception) {
-            Log.w("AlarmModule", "miui.intent.action.APP_PERM_EDITOR failed, falling back to standard App Settings", e)
             try {
                 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                     data = Uri.parse("package:${reactContext.packageName}")
@@ -291,46 +319,37 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun requestAutostartPermission() {
-        val intent = android.content.Intent()
+        val intent = Intent()
         val components = arrayOf(
-            // Xiaomi / POCO / Redmi
             android.content.ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
-            // Oppo / ColorOS / Realme
             android.content.ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"),
             android.content.ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
-            // Vivo / iQOO
             android.content.ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
             android.content.ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
-            // Huawei
             android.content.ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"),
             android.content.ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
-            // OnePlus
             android.content.ComponentName("com.oneplus.security", "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"),
-            // Asus
             android.content.ComponentName("com.asus.mobilemanager", "com.asus.mobilemanager.autostart.AutoStartActivity"),
-            // Samsung Device Care / App Settings
             android.content.ComponentName("com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity")
         )
 
         for (comp in components) {
             try {
                 intent.component = comp
-                intent.flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 reactContext.startActivity(intent)
-                Log.d("AlarmModule", "Successfully opened autostart settings via ComponentName: " + comp.className)
                 return
             } catch (e: Exception) {
-                // Try next one
+                // try next
             }
         }
 
         try {
-            val intentFallback = android.content.Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            val intentFallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.parse("package:${reactContext.packageName}")
-                flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
             reactContext.startActivity(intentFallback)
-            Log.d("AlarmModule", "Opened standard App Settings fallback for autostart")
         } catch (ex: Exception) {
             Log.e("AlarmModule", "Error opening fallback settings for autostart", ex)
         }

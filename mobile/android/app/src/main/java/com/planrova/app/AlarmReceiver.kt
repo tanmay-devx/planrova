@@ -1,6 +1,7 @@
 package com.planrova.app
 
 import android.app.ActivityOptions
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,26 +15,30 @@ import androidx.core.content.ContextCompat
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val alarmId = intent.getStringExtra("alarm_id") ?: intent.data?.lastPathSegment ?: return
-        Log.d("AlarmReceiver", "Alarm fired! alarm_id=$alarmId")
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val isInteractive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) pm.isInteractive else true
+        val overlayAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+        val fsiAllowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.canUseFullScreenIntent() ?: true
+        } else true
 
-        // Synchronously store active alarm ID before launching Activity/Service on cold start
-        context.getSharedPreferences("com.planrova.app.ALARM_PREFS", Context.MODE_PRIVATE)
-            .edit()
-            .putString("active_alarm_id", alarmId)
-            .putLong("active_alarm_at", System.currentTimeMillis())
-            .commit()
+        AlarmPrefs.setActiveAlarm(context, alarmId)
+        AlarmPrefs.logEvent(
+            context,
+            "RECEIVER_FIRED",
+            "id=$alarmId interactive=$isInteractive overlay=$overlayAllowed fsi=$fsiAllowed"
+        )
 
-        // Acquire CPU + screen wake locks so the device turns on immediately from Doze/lockscreen
-        val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        // Acquire CPU + screen wake locks immediately so device turns on from Doze/lockscreen
         try {
-            val cpuWakeLock = powerManager.newWakeLock(
+            val cpuWakeLock = pm.newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK,
                 "Planrova:AlarmReceiverCpuWakeLock"
             )
             cpuWakeLock.acquire(60_000L)
 
             @Suppress("DEPRECATION")
-            val screenWakeLock = powerManager.newWakeLock(
+            val screenWakeLock = pm.newWakeLock(
                 PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
                     PowerManager.ACQUIRE_CAUSES_WAKEUP or
                     PowerManager.ON_AFTER_RELEASE,
@@ -41,19 +46,17 @@ class AlarmReceiver : BroadcastReceiver() {
             )
             screenWakeLock.acquire(30_000L)
         } catch (e: Exception) {
-            Log.e("AlarmReceiver", "Error acquiring wake locks", e)
+            AlarmPrefs.logEvent(context, "WAKELOCK_ERROR", e.message ?: "unknown")
         }
 
-        // 1. Start Foreground Service immediately (within system broadcast budget)
+        // 1. Start Foreground Service immediately (plays audio, vibration, high-priority FSI notification)
         val serviceIntent = Intent(context, AlarmService::class.java).apply {
             putExtra("alarm_id", alarmId)
         }
-
         try {
             ContextCompat.startForegroundService(context, serviceIntent)
-            Log.d("AlarmReceiver", "Foreground AlarmService started successfully")
         } catch (e: Exception) {
-            Log.e("AlarmReceiver", "Error starting Foreground AlarmService, playing fallback ringtone", e)
+            AlarmPrefs.logEvent(context, "FGS_START_FAILED", e.message ?: "unknown")
             try {
                 val ringtoneUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
                 val ringtone = android.media.RingtoneManager.getRingtone(context, ringtoneUri)
@@ -63,7 +66,7 @@ class AlarmReceiver : BroadcastReceiver() {
             }
         }
 
-        // 2. Attempt direct Activity launch from receiver using AlarmClock BAL exemption & overlay permission
+        // 2. Launch pure native AlarmActivity directly from receiver (0ms JS overhead)
         try {
             val activityIntent = Intent(context, AlarmActivity::class.java).apply {
                 data = Uri.parse("planrova://alarm/$alarmId")
@@ -75,7 +78,6 @@ class AlarmReceiver : BroadcastReceiver() {
                         Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                 )
             }
-
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 val options = ActivityOptions.makeBasic()
                     .setPendingIntentCreatorBackgroundActivityStartMode(
@@ -86,9 +88,8 @@ class AlarmReceiver : BroadcastReceiver() {
             } else {
                 context.startActivity(activityIntent)
             }
-            Log.d("AlarmReceiver", "AlarmActivity start attempted directly from AlarmReceiver (overlay=${Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)})")
         } catch (e: Exception) {
-            Log.w("AlarmReceiver", "Direct AlarmActivity start from receiver blocked/failed, FGS fullScreenIntent + overlay fallback will handle it", e)
+            AlarmPrefs.logEvent(context, "RECEIVER_ACT_BLOCKED", e.message ?: "unknown")
         }
     }
 }

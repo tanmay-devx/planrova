@@ -146,15 +146,60 @@ export default function AlarmScreen() {
     canBackgroundStartMiui: true
   });
 
+  // Native alarm diagnostics state
+  const [alarmDiag, setAlarmDiag] = useState(null);
+  const [showDiagLogs, setShowDiagLogs] = useState(false);
+
   const checkNativePermissions = async () => {
     if (Platform.OS === 'android' && AlarmModule) {
       try {
         const perms = await AlarmModule.checkPermissions();
         setPermissionStatus(perms);
+        if (AlarmModule.getDiagnostics) {
+          const diag = await AlarmModule.getDiagnostics();
+          setAlarmDiag(diag);
+        }
+        if (AlarmModule.consumePendingXpDelta) {
+          const delta = await AlarmModule.consumePendingXpDelta();
+          if (delta && delta !== 0 && userId !== 'guest') {
+            if (delta > 0) {
+              awardXP(userId, gamification, delta, 'Completed native alarm mission').then(setGamification);
+            } else {
+              let newXp = gamification.xp + delta;
+              let newLvl = gamification.level;
+              if (newXp < 0) {
+                if (newLvl > 1) {
+                  newLvl -= 1;
+                  newXp += newLvl * 100;
+                } else {
+                  newXp = 0;
+                }
+              }
+              setGamification({ level: newLvl, xp: newXp });
+            }
+          }
+        }
         console.log('[AlarmScreen] Native permissions updated:', perms);
       } catch (e) {
         console.warn('[AlarmScreen] Error checking native permissions:', e);
       }
+    }
+  };
+
+  const handleTestKilledAlarm = async () => {
+    if (Platform.OS !== 'android' || !AlarmModule?.scheduleTestAlarm) {
+      Alert.alert('Native Alarm Unavailable', 'AlarmModule native bridge is not connected in this build.');
+      return;
+    }
+    try {
+      const msg = await AlarmModule.scheduleTestAlarm(10, 'none');
+      await checkNativePermissions();
+      Alert.alert(
+        'Test Alarm Scheduled (10s) ⏰',
+        `${msg}\n\nNow IMMEDIATELY swipe Planrova out of Recent Apps and lock your phone screen!\n\nIn 10 seconds, the pure native alarm screen should wake your screen and ring.`
+      );
+    } catch (e) {
+      Alert.alert('Test Alarm Failed', String(e?.message || e));
     }
   };
 
@@ -238,10 +283,15 @@ export default function AlarmScreen() {
             wakeRingtone: legacyWakeAlarm.wakeRingtone || { assetKey: 'lofi' }
           } : null
         };
-        await AlarmModule.saveAlarms(JSON.stringify(unifiedData));
-        console.log('[AlarmScreen] Synced alarms to native SharedPreferences');
+        const summary = await AlarmModule.saveAlarms(JSON.stringify(unifiedData));
+        console.log('[AlarmScreen] Synced alarms natively:', summary);
+        if (AlarmModule.getDiagnostics) {
+          const diag = await AlarmModule.getDiagnostics();
+          setAlarmDiag(diag);
+        }
       } catch (e) {
         console.error('[AlarmScreen] Failed to save alarms natively:', e);
+        Alert.alert('Native Alarm Sync Error', String(e?.message || e));
       }
     } else {
       // Fallback for iOS or Expo Go to cancel and schedule using expo-notifications
@@ -927,8 +977,9 @@ export default function AlarmScreen() {
     ]).start();
   }, []);
 
-  // Alarm clock ticking detector
+  // Alarm clock ticking detector (only used on iOS/Expo Go; Android uses 100% pure native AlarmManager)
   useEffect(() => {
+    const useNativeAndroidAlarm = Platform.OS === 'android' && Boolean(AlarmModule);
     const clockInterval = setInterval(() => {
       const now = new Date();
       const currentHourMin = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
@@ -939,29 +990,33 @@ export default function AlarmScreen() {
         return;
       }
 
-      // Multiple Custom Alarms Check
-      const matchingAlarm = alarmsList.find(alarm => 
-        alarm.enabled && 
-        alarm.time === currentHourMin && 
-        (alarm.days.length === 0 || alarm.days.includes(currentDay))
-      );
+      if (!useNativeAndroidAlarm) {
+        // Multiple Custom Alarms Check (non-native fallback only)
+        const matchingAlarm = alarmsList.find(alarm => 
+          alarm.enabled && 
+          alarm.time === currentHourMin && 
+          (alarm.days.length === 0 || alarm.days.includes(currentDay))
+        );
 
-      if (matchingAlarm && !showRingingModal) {
-        lastTriggeredMinRef.current = currentHourMin;
-        triggerAlarm('wake', matchingAlarm);
-      }
-      // Legacy Wake Alarm Check (fallback)
-      else if (alarms.wakeEnabled && currentHourMin === alarms.wakeTime && !showRingingModal) {
-        lastTriggeredMinRef.current = currentHourMin;
-        triggerAlarm('wake');
+        if (matchingAlarm && !showRingingModal) {
+          lastTriggeredMinRef.current = currentHourMin;
+          triggerAlarm('wake', matchingAlarm);
+          return;
+        }
+        // Legacy Wake Alarm Check (non-native fallback only)
+        if (alarms.wakeEnabled && currentHourMin === alarms.wakeTime && !showRingingModal) {
+          lastTriggeredMinRef.current = currentHourMin;
+          triggerAlarm('wake');
+          return;
+        }
       }
       
       // Water Alarms Check
-      else if (alarms.waterEnabled && alarms.waterTimes.includes(currentHourMin) && !showRingingModal) {
+      if (alarms.waterEnabled && alarms.waterTimes.includes(currentHourMin) && !showRingingModal) {
         lastTriggeredMinRef.current = currentHourMin;
         triggerAlarm('water');
       }
-    }, 1000); // Check every second for sub-second precision!
+    }, 1000);
 
     return () => clearInterval(clockInterval);
   }, [alarms, alarmsList, showRingingModal]);
@@ -1661,6 +1716,72 @@ export default function AlarmScreen() {
                 <Text style={styles.oemSettingsBtnText}>Other Permissions 🛡️</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        )}
+
+        {Platform.OS === 'android' && (
+          <View style={[styles.oemSettingsTipContainer, { marginBottom: 16 }]}>
+            <Text style={[styles.oemSettingsTipText, { fontWeight: '700', color: '#F3F1EC' }]}>
+              {AlarmModule
+                ? `🟢 Native Alarm Engine Active (Pure Kotlin Lock-Screen UI)`
+                : `🔴 Native AlarmModule Missing — alarms cannot wake closed app`}
+            </Text>
+            {alarmDiag && (
+              <View style={{ marginTop: 4, gap: 2 }}>
+                <Text style={styles.oemSettingsTipText}>
+                  OS Next Alarm: {alarmDiag.osNextAlarm || 'NONE'}
+                </Text>
+                <Text style={styles.oemSettingsTipText}>
+                  Scheduler: {alarmDiag.lastScheduleSummary || '—'}
+                </Text>
+                <Text style={styles.oemSettingsTipText}>
+                  Device: {alarmDiag.manufacturer} {alarmDiag.model} (Android {alarmDiag.androidRelease})
+                </Text>
+              </View>
+            )}
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+              <TouchableOpacity
+                style={[styles.oemSettingsBtn, { backgroundColor: '#C2A878', borderColor: '#C2A878' }]}
+                onPress={handleTestKilledAlarm}
+              >
+                <Text style={[styles.oemSettingsBtnText, { color: '#0F1115' }]}>Test Killed Alarm (10s) ⏰</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.oemSettingsBtn}
+                onPress={() => {
+                  checkNativePermissions();
+                  setShowDiagLogs(prev => !prev);
+                }}
+              >
+                <Text style={styles.oemSettingsBtnText}>{showDiagLogs ? 'Hide Logs' : 'View Alarm Logs'}</Text>
+              </TouchableOpacity>
+              {showDiagLogs && AlarmModule?.clearDiagnostics && (
+                <TouchableOpacity
+                  style={styles.oemSettingsBtn}
+                  onPress={async () => {
+                    await AlarmModule.clearDiagnostics();
+                    checkNativePermissions();
+                  }}
+                >
+                  <Text style={styles.oemSettingsBtnText}>Clear Logs</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {showDiagLogs && (
+              <View style={{ marginTop: 8, backgroundColor: '#0F1115', borderRadius: 10, padding: 10, maxHeight: 180 }}>
+                <ScrollView nestedScrollEnabled>
+                  {alarmDiag?.logs?.length ? (
+                    alarmDiag.logs.map((line, i) => (
+                      <Text key={i} style={{ color: '#A3ACB9', fontSize: 10, marginBottom: 4 }}>
+                        {line}
+                      </Text>
+                    ))
+                  ) : (
+                    <Text style={{ color: '#5A6070', fontSize: 10 }}>No alarm events recorded yet.</Text>
+                  )}
+                </ScrollView>
+              </View>
+            )}
           </View>
         )}
 
