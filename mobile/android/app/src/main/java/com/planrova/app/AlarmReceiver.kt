@@ -15,6 +15,9 @@ import androidx.core.content.ContextCompat
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val alarmId = intent.getStringExtra("alarm_id") ?: intent.data?.lastPathSegment ?: return
+        // Cancel the +1.5s direct Activity backup since primary BroadcastReceiver fired on time
+        AlarmScheduler.cancelBackupAlarm(context, alarmId)
+
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val isInteractive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT_WATCH) pm.isInteractive else true
         val overlayAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
@@ -26,7 +29,7 @@ class AlarmReceiver : BroadcastReceiver() {
         AlarmPrefs.logEvent(
             context,
             "RECEIVER_FIRED",
-            "id=$alarmId interactive=$isInteractive overlay=$overlayAllowed fsi=$fsiAllowed"
+            "id=$alarmId proc=:alarm interactive=$isInteractive overlay=$overlayAllowed fsi=$fsiAllowed"
         )
 
         // Acquire CPU + screen wake locks immediately so device turns on from Doze/lockscreen

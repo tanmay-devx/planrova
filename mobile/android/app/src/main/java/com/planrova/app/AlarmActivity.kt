@@ -127,12 +127,14 @@ class AlarmActivity : AppCompatActivity(), SensorEventListener {
         }
 
         loadAlarmData(intent)
+        AlarmScheduler.cancelBackupAlarm(this, alarmId)
+        ensureServiceStartedIfNeeded(intent)
         buildAlarmUi()
         registerMissionSensor()
 
         val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         val isLocked = km?.isKeyguardLocked ?: false
-        AlarmPrefs.logEvent(this, "ACTIVITY_OPENED", "id=$alarmId mission=$activeMission locked=$isLocked (pure-native)")
+        AlarmPrefs.logEvent(this, "ACTIVITY_OPENED", "id=$alarmId mission=$activeMission locked=$isLocked proc=:alarm")
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -141,9 +143,29 @@ class AlarmActivity : AppCompatActivity(), SensorEventListener {
         applyLockScreenFlags()
         unregisterMissionSensor()
         loadAlarmData(intent)
+        AlarmScheduler.cancelBackupAlarm(this, alarmId)
+        ensureServiceStartedIfNeeded(intent)
         buildAlarmUi()
         registerMissionSensor()
         AlarmPrefs.logEvent(this, "ACTIVITY_NEW_INTENT", "id=$alarmId mission=$activeMission")
+    }
+
+    private fun ensureServiceStartedIfNeeded(intent: Intent?) {
+        val fromBackup = intent?.getBooleanExtra("from_backup", false) == true
+        if (fromBackup && !AlarmService.isRinging) {
+            AlarmPrefs.logEvent(this, "ACTIVITY_BACKUP_FIRED", "id=$alarmId (primary receiver was skipped/delayed)")
+            AlarmPrefs.setActiveAlarm(this, alarmId)
+        }
+        if ((fromBackup || !AlarmService.isRinging) && alarmId != "unknown") {
+            try {
+                val svcIntent = Intent(this, AlarmService::class.java).apply {
+                    putExtra("alarm_id", alarmId)
+                }
+                androidx.core.content.ContextCompat.startForegroundService(this, svcIntent)
+            } catch (e: Exception) {
+                AlarmPrefs.logEvent(this, "ACT_FGS_FAILED", e.message ?: "unknown")
+            }
+        }
     }
 
     override fun onResume() {

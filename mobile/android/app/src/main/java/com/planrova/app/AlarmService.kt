@@ -74,6 +74,10 @@ class AlarmService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val id = intent?.getStringExtra("alarm_id") ?: return START_NOT_STICKY
+        if (isRinging && activeAlarmId == id) {
+            AlarmPrefs.logEvent(this, "SERVICE_DEDUP", "Already ringing for id=$id")
+            return START_STICKY
+        }
         alarmId = id
         activeAlarmId = id
         isRinging = true

@@ -1716,6 +1716,14 @@ export default function AlarmScreen() {
                 <Text style={styles.oemSettingsBtnText}>Other Permissions 🛡️</Text>
               </TouchableOpacity>
             </View>
+            {alarmDiag?.manufacturer && ['realme', 'oppo', 'oneplus'].some(b => alarmDiag.manufacturer.toLowerCase().includes(b)) && (
+              <Text style={[styles.oemSettingsTipText, { marginTop: 8, color: '#E8CFA0' }]}>
+                Realme / Oppo / ColorOS 14 steps:{'\n'}
+                1. Tap Autostart Settings → Battery usage → turn ON "Allow auto-launch" AND "Allow background activity".{'\n'}
+                2. In Recent Apps, tap the menu on Planrova → select "Lock" (stops ColorOS Athena from force-stopping alarms).{'\n'}
+                3. Settings → Battery → turn OFF "Sleep standby optimization".
+              </Text>
+            )}
           </View>
         )}
 

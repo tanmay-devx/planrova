@@ -318,40 +318,57 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun requestAppInfoSettings() {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${reactContext.packageName}")
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            reactContext.startActivity(intent)
+        } catch (e: Exception) {
+            Log.e("AlarmModule", "Error opening app details settings", e)
+        }
+    }
+
+    @ReactMethod
     fun requestAutostartPermission() {
-        val intent = Intent()
         val components = arrayOf(
-            android.content.ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            // Oppo / Realme / OnePlus (ColorOS 12–15 / Realme UI 3–6)
+            android.content.ComponentName("com.oplus.safecenter", "com.oplus.safecenter.startupapp.view.StartupAppListActivity"),
+            android.content.ComponentName("com.oplus.battery", "com.oplus.startupapp.view.StartupAppListActivity"),
+            android.content.ComponentName("com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerControlActivity"),
+            android.content.ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
             android.content.ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"),
             android.content.ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
+            // Xiaomi / POCO / Redmi (MIUI / HyperOS)
+            android.content.ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            // Vivo / iQOO
             android.content.ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
             android.content.ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+            // Huawei / Honor
             android.content.ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"),
             android.content.ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            // OnePlus legacy
             android.content.ComponentName("com.oneplus.security", "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"),
+            // Asus
             android.content.ComponentName("com.asus.mobilemanager", "com.asus.mobilemanager.autostart.AutoStartActivity"),
+            // Samsung Device Care
             android.content.ComponentName("com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity")
         )
 
         for (comp in components) {
             try {
-                intent.component = comp
-                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                val intent = Intent().apply {
+                    component = comp
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
                 reactContext.startActivity(intent)
                 return
             } catch (e: Exception) {
-                // try next
+                // try next component (ColorOS 14 may throw SecurityException for unexported activities)
             }
         }
 
-        try {
-            val intentFallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.parse("package:${reactContext.packageName}")
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-            reactContext.startActivity(intentFallback)
-        } catch (ex: Exception) {
-            Log.e("AlarmModule", "Error opening fallback settings for autostart", ex)
-        }
+        requestAppInfoSettings()
     }
 }

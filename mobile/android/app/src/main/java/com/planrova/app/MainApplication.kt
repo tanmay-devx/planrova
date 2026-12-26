@@ -1,12 +1,15 @@
 package com.planrova.app
 
+import android.app.ActivityManager
 import android.app.Application
+import android.content.Context
 import android.content.res.Configuration
+import android.os.Build
+import android.os.Process
 
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
-import com.facebook.react.ReactPackage
 import com.facebook.react.ReactHost
 import com.facebook.react.common.ReleaseLevel
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint
@@ -15,6 +18,21 @@ import expo.modules.ApplicationLifecycleDispatcher
 import expo.modules.ExpoReactHostFactory
 
 class MainApplication : Application(), ReactApplication {
+
+  private fun isAlarmProcess(): Boolean {
+    return try {
+      val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        getProcessName()
+      } else {
+        val pid = Process.myPid()
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        am?.runningAppProcesses?.firstOrNull { it.pid == pid }?.processName
+      }
+      name?.endsWith(":alarm") == true
+    } catch (e: Exception) {
+      false
+    }
+  }
 
   override val reactHost: ReactHost by lazy {
     ExpoReactHostFactory.getDefaultReactHost(
@@ -28,6 +46,13 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    if (isAlarmProcess()) {
+      // Dedicated lightweight pure-native :alarm process:
+      // Skip React Native, Hermes, SoLoader, and Expo modules completely so alarms wake in ~15ms
+      // with zero risk of JS/RN cold-start crashes or timeouts.
+      AlarmPrefs.logEvent(this, "PROC_ALARM_INIT", "Lightweight :alarm process ready (RN skipped)")
+      return
+    }
     DefaultNewArchitectureEntryPoint.releaseLevel = try {
       ReleaseLevel.valueOf(BuildConfig.REACT_NATIVE_RELEASE_LEVEL.uppercase())
     } catch (e: IllegalArgumentException) {
@@ -39,6 +64,7 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
+    if (isAlarmProcess()) return
     ApplicationLifecycleDispatcher.onConfigurationChanged(this, newConfig)
   }
 }

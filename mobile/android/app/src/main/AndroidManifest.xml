@@ -39,11 +39,11 @@
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
-    <activity android:name=".AlarmActivity" android:showWhenLocked="true" android:turnScreenOn="true" android:showForAllUsers="true" android:directBootAware="true" android:taskAffinity="" android:theme="@style/Theme.App.Alarm" android:launchMode="singleInstance" android:excludeFromRecents="true" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:windowSoftInputMode="adjustResize" android:screenOrientation="portrait" android:exported="false"/>
-    <service android:name=".AlarmService" android:directBootAware="true" android:foregroundServiceType="mediaPlayback" android:exported="false"/>
-    <receiver android:name=".AlarmReceiver" android:directBootAware="true" android:exported="false"/>
-    <receiver android:name=".AlarmActionReceiver" android:directBootAware="true" android:exported="false"/>
-    <receiver android:name=".BootReceiver" android:directBootAware="true" android:exported="true">
+    <activity android:name=".AlarmActivity" android:process=":alarm" android:showWhenLocked="true" android:turnScreenOn="true" android:showForAllUsers="true" android:directBootAware="true" android:taskAffinity="" android:theme="@style/Theme.App.Alarm" android:launchMode="singleInstance" android:excludeFromRecents="true" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:windowSoftInputMode="adjustResize" android:screenOrientation="portrait" android:exported="false"/>
+    <service android:name=".AlarmService" android:process=":alarm" android:directBootAware="true" android:foregroundServiceType="mediaPlayback" android:exported="false"/>
+    <receiver android:name=".AlarmReceiver" android:process=":alarm" android:directBootAware="true" android:exported="false"/>
+    <receiver android:name=".AlarmActionReceiver" android:process=":alarm" android:directBootAware="true" android:exported="false"/>
+    <receiver android:name=".BootReceiver" android:process=":alarm" android:directBootAware="true" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED"/>
         <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/>

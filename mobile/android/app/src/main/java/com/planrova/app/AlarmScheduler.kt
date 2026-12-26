@@ -76,11 +76,44 @@ object AlarmScheduler {
         return null
     }
 
+    private const val BACKUP_REQUEST_OFFSET = 10000
+    private const val BACKUP_DELAY_MS = 1500L
+
     private fun buildAlarmReceiverIntent(context: Context, id: String): Intent {
         return Intent(context, AlarmReceiver::class.java).apply {
             action = "com.planrova.app.ACTION_ALARM"
+            setPackage(context.packageName)
             data = Uri.parse("planrova://alarm/$id")
             putExtra("alarm_id", id)
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND or Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+        }
+    }
+
+    private fun buildBackupActivityIntent(context: Context, id: String): Intent {
+        return Intent(context, AlarmActivity::class.java).apply {
+            action = "com.planrova.app.ACTION_ALARM_BACKUP"
+            setPackage(context.packageName)
+            data = Uri.parse("planrova://alarm-backup/$id")
+            putExtra("alarm_id", id)
+            putExtra("from_backup", true)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            )
+        }
+    }
+
+    private fun createBalActivityOptions(): android.os.Bundle? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ActivityOptions.makeBasic()
+                .setPendingIntentCreatorBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                )
+                .toBundle()
+        } else {
+            null
         }
     }
 
@@ -108,31 +141,34 @@ object AlarmScheduler {
                 return true
             }
 
-            val showIntent = Intent(context, AlarmActivity::class.java).apply {
-                data = Uri.parse("planrova://alarm/$id")
-                putExtra("alarm_id", id)
+            // Status bar / Quick Settings clock icon tap opens MainActivity (never falsely rings a future alarm)
+            val showIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val showOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                ActivityOptions.makeBasic()
-                    .setPendingIntentCreatorBackgroundActivityStartMode(
-                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                    )
-                    .toBundle()
-            } else {
-                null
             }
             val showPendingIntent = PendingIntent.getActivity(
                 context,
                 requestCode + 99,
                 showIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                showOptions
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            // Primary trigger: foreground broadcast to lightweight :alarm AlarmReceiver at exact time
             val alarmClockInfo = AlarmManager.AlarmClockInfo(triggerTimeMillis, showPendingIntent)
             alarmManager.setAlarmClock(alarmClockInfo, pendingIntent)
-            AlarmPrefs.logEvent(context, "SCHEDULED_EXACT", "id=$id at=$formattedTime (setAlarmClock)")
+
+            // Backup trigger (+1.5s): direct AlarmActivity launch in case an OEM blocks BroadcastReceiver after clearing Recents
+            val backupIntent = buildBackupActivityIntent(context, id)
+            val backupPendingIntent = PendingIntent.getActivity(
+                context,
+                requestCode + BACKUP_REQUEST_OFFSET,
+                backupIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                createBalActivityOptions()
+            )
+            val backupClockInfo = AlarmManager.AlarmClockInfo(triggerTimeMillis + BACKUP_DELAY_MS, showPendingIntent)
+            alarmManager.setAlarmClock(backupClockInfo, backupPendingIntent)
+
+            AlarmPrefs.logEvent(context, "SCHEDULED_EXACT", "id=$id at=$formattedTime (setAlarmClock + backup)")
             return true
         } catch (e: SecurityException) {
             Log.e("AlarmScheduler", "SecurityException scheduling exact alarm", e)
@@ -155,6 +191,25 @@ object AlarmScheduler {
         }
     }
 
+    fun cancelBackupAlarm(context: Context, id: String) {
+        try {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val backupIntent = buildBackupActivityIntent(context, id)
+            val backupPendingIntent = PendingIntent.getActivity(
+                context,
+                id.hashCode() + BACKUP_REQUEST_OFFSET,
+                backupIntent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (backupPendingIntent != null) {
+                alarmManager.cancel(backupPendingIntent)
+                backupPendingIntent.cancel()
+            }
+        } catch (e: Exception) {
+            Log.w("AlarmScheduler", "Failed cancelling backup alarm for $id", e)
+        }
+    }
+
     fun cancelAlarm(context: Context, id: String) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = buildAlarmReceiverIntent(context, id)
@@ -170,6 +225,7 @@ object AlarmScheduler {
             pendingIntent.cancel()
             Log.d("AlarmScheduler", "Cancelled scheduled alarm for $id")
         }
+        cancelBackupAlarm(context, id)
     }
 
     fun calculateNextTriggerTime(hour: Int, minute: Int, days: List<Int>): Long {
