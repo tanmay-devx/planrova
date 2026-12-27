@@ -63,6 +63,52 @@ export function PressScale({
 }) {
   const scale = useRef(new Animated.Value(1)).current;
 
+  const flat = StyleSheet.flatten(style) || {};
+  const {
+    position,
+    top,
+    bottom,
+    left,
+    right,
+    zIndex,
+    margin,
+    marginTop,
+    marginBottom,
+    marginLeft,
+    marginRight,
+    marginHorizontal,
+    marginVertical,
+    alignSelf,
+    flex,
+    flexGrow,
+    flexShrink,
+    width,
+    height,
+    ...innerStyle
+  } = flat;
+
+  const outerStyle = {
+    ...(position !== undefined && { position }),
+    ...(top !== undefined && { top }),
+    ...(bottom !== undefined && { bottom }),
+    ...(left !== undefined && { left }),
+    ...(right !== undefined && { right }),
+    ...(zIndex !== undefined && { zIndex }),
+    ...(margin !== undefined && { margin }),
+    ...(marginTop !== undefined && { marginTop }),
+    ...(marginBottom !== undefined && { marginBottom }),
+    ...(marginLeft !== undefined && { marginLeft }),
+    ...(marginRight !== undefined && { marginRight }),
+    ...(marginHorizontal !== undefined && { marginHorizontal }),
+    ...(marginVertical !== undefined && { marginVertical }),
+    ...(alignSelf !== undefined && { alignSelf }),
+    ...(flex !== undefined && { flex }),
+    ...(flexGrow !== undefined && { flexGrow }),
+    ...(flexShrink !== undefined && { flexShrink }),
+    ...(width !== undefined && { width }),
+    ...(height !== undefined && { height }),
+  };
+
   const handlePressIn = () => {
     Animated.spring(scale, {
       toValue: scaleTo,
@@ -91,8 +137,16 @@ export function PressScale({
       hitSlop={hitSlop}
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
+      style={outerStyle}
     >
-      <Animated.View style={[style, { transform: [{ scale }] }]}>
+      <Animated.View
+        style={[
+          innerStyle,
+          width !== undefined && { width: '100%' },
+          height !== undefined && { height: '100%' },
+          { transform: [{ scale }] },
+        ]}
+      >
         {children}
       </Animated.View>
     </Pressable>

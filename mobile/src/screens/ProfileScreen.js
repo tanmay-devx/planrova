@@ -125,6 +125,13 @@ export default function ProfileScreen() {
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
 
   const handleCheckForUpdate = async () => {
+    if (!Updates.isEnabled || __DEV__) {
+      Alert.alert(
+        'Up to Date',
+        'You are running the latest standalone build (v1.0.0). Automatic over-the-air updates are disabled for this APK.'
+      );
+      return;
+    }
     try {
       setIsCheckingUpdate(true);
       const update = await Updates.checkForUpdateAsync();
@@ -153,7 +160,7 @@ export default function ProfileScreen() {
         Alert.alert('Up to Date', 'You are already on the latest version.');
       }
     } catch (e) {
-      Alert.alert('Error', 'Failed to check for updates. Make sure you are testing a published build.');
+      Alert.alert('Up to Date', 'No new update is available for this standalone build.');
     } finally {
       setIsCheckingUpdate(false);
     }

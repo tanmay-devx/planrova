@@ -8,11 +8,16 @@ import {
   TextInput,
   Modal,
   Alert,
-  ActivityIndicator
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
+import { AnimatedProgressBar } from '../components/Motion';
+import { showToast } from '../utils/toast';
+import { COLORS, FONTS } from '../theme';
 
 export default function ProjectsScreen() {
   const [projects = [], setProjects, projectsLoading = false] = useFirestoreData('projects', []);
@@ -25,6 +30,68 @@ export default function ProjectsScreen() {
   const [newDesc, setNewDesc] = useState('');
   const [newTargetDate, setNewTargetDate] = useState('');
   const [newCategory, setNewCategory] = useState('work'); // 'work', 'study', 'personal'
+
+  // Project Detail / Milestones Modal state
+  const [selectedProjectId, setSelectedProjectId] = useState(null);
+  const [newMilestoneTitle, setNewMilestoneTitle] = useState('');
+
+  const selectedProject = useMemo(
+    () => (projects || []).find(p => p.id === selectedProjectId) || null,
+    [projects, selectedProjectId]
+  );
+
+  const selectedMilestones = useMemo(
+    () => (milestones || []).filter(m => m.projectId === selectedProjectId),
+    [milestones, selectedProjectId]
+  );
+
+  const handleAddMilestone = () => {
+    if (!selectedProjectId || !newMilestoneTitle.trim()) return;
+    const ms = {
+      id: `ms_${Date.now()}`,
+      projectId: selectedProjectId,
+      title: newMilestoneTitle.trim(),
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    };
+    setMilestones([...(milestones || []), ms]);
+    setNewMilestoneTitle('');
+    showToast('Milestone added', 'success');
+  };
+
+  const handleToggleMilestone = (msId) => {
+    setMilestones(
+      (milestones || []).map(m =>
+        m.id === msId
+          ? { ...m, status: m.status === 'completed' ? 'pending' : 'completed' }
+          : m
+      )
+    );
+  };
+
+  const handleDeleteMilestone = (msId) => {
+    setMilestones((milestones || []).filter(m => m.id !== msId));
+  };
+
+  const handleDeleteProject = (proj) => {
+    Alert.alert(
+      'Delete Project',
+      `Delete "${proj.title}" and all of its milestones?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            setProjects((projects || []).filter(p => p.id !== proj.id));
+            setMilestones((milestones || []).filter(m => m.projectId !== proj.id));
+            setSelectedProjectId(null);
+            showToast('Project deleted', 'info');
+          }
+        }
+      ]
+    );
+  };
 
   // Filter projects
   const filteredProjects = useMemo(() => {
@@ -98,6 +165,7 @@ export default function ProjectsScreen() {
     setNewDesc('');
     setNewTargetDate('');
     setModalVisible(false);
+    showToast(`Created "${newProject.title}"`, 'success');
   };
 
   const toggleProjectStatus = (projId, currentStatus) => {
@@ -165,9 +233,19 @@ export default function ProjectsScreen() {
           {projectSummaries.map(proj => {
             const badge = getHealthBadge(proj.health);
             return (
-              <View key={proj.id} style={styles.projectCard}>
+              <TouchableOpacity
+                key={proj.id}
+                style={styles.projectCard}
+                activeOpacity={0.82}
+                onPress={() => {
+                  setSelectedProjectId(proj.id);
+                  setNewMilestoneTitle('');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Open project ${proj.title}`}
+              >
                 <View style={styles.cardHeader}>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, marginRight: 8 }}>
                     <Text style={styles.projTitle}>{proj.title}</Text>
                     {proj.description ? (
                       <Text style={styles.projDesc} numberOfLines={2}>{proj.description}</Text>
@@ -180,8 +258,13 @@ export default function ProjectsScreen() {
 
                 {/* Progress Bar */}
                 <View style={styles.progressContainer}>
-                  <View style={styles.progressTrack}>
-                    <View style={[styles.progressBar, { width: `${proj.progress}%` }]} />
+                  <View style={{ flex: 1 }}>
+                    <AnimatedProgressBar
+                      progress={proj.progress}
+                      height={6}
+                      trackColor="rgba(255,255,255,0.06)"
+                      fillColor={COLORS.gold}
+                    />
                   </View>
                   <Text style={styles.progressPercent}>{proj.progress}%</Text>
                 </View>
@@ -213,25 +296,31 @@ export default function ProjectsScreen() {
                 </View>
 
                 {/* Card Action Controls */}
-                <View style={styles.cardActions}>
+                <View style={[styles.cardActions, { justifyContent: 'space-between', alignItems: 'center' }]}>
+                  <Text style={{ fontFamily: FONTS.medium, fontSize: 11, color: COLORS.textMuted }}>
+                    Tap card to manage milestones
+                  </Text>
                   <TouchableOpacity
                     style={[
                       styles.toggleBtn,
                       proj.status === 'completed' && styles.toggleBtnDone
                     ]}
-                    onPress={() => toggleProjectStatus(proj.id, proj.status)}
+                    onPress={(e) => {
+                      e?.stopPropagation?.();
+                      toggleProjectStatus(proj.id, proj.status);
+                    }}
                   >
                     <Ionicons
                       name={proj.status === 'completed' ? 'checkmark-circle' : 'ellipse-outline'}
                       size={16}
-                      color={proj.status === 'completed' ? '#10b981' : '#8B92A0'}
+                      color={proj.status === 'completed' ? COLORS.success : '#8B92A0'}
                     />
-                    <Text style={[styles.toggleBtnText, proj.status === 'completed' && { color: '#10b981' }]}>
+                    <Text style={[styles.toggleBtnText, proj.status === 'completed' && { color: COLORS.success }]}>
                       {proj.status === 'completed' ? 'Completed' : 'Mark Complete'}
                     </Text>
                   </TouchableOpacity>
                 </View>
-              </View>
+              </TouchableOpacity>
             );
           })}
         </ScrollView>
@@ -244,11 +333,14 @@ export default function ProjectsScreen() {
         animationType="slide"
         onRequestClose={() => setModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>New Project Initiative</Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)}>
+              <TouchableOpacity onPress={() => setModalVisible(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                 <Ionicons name="close" size={24} color="#8B92A0" />
               </TouchableOpacity>
             </View>
@@ -285,7 +377,142 @@ export default function ProjectsScreen() {
               <Text style={styles.createBtnText}>Create Project</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Project Detail & Milestones Modal */}
+      <Modal
+        visible={Boolean(selectedProject)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedProjectId(null)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          {selectedProject && (
+            <View style={[styles.modalCard, { maxHeight: '85%' }]}>
+              <View style={styles.modalHeader}>
+                <View style={{ flex: 1, marginRight: 10 }}>
+                  <Text style={styles.modalTitle} numberOfLines={2}>{selectedProject.title}</Text>
+                  {selectedProject.description ? (
+                    <Text style={[styles.projDesc, { marginTop: 2 }]}>{selectedProject.description}</Text>
+                  ) : null}
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <TouchableOpacity
+                    onPress={() => handleDeleteProject(selectedProject)}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    accessibilityLabel="Delete project"
+                  >
+                    <Ionicons name="trash-outline" size={20} color={COLORS.danger} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setSelectedProjectId(null)}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    accessibilityLabel="Close project details"
+                  >
+                    <Ionicons name="close" size={24} color={COLORS.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <Text style={styles.inputLabel}>
+                MILESTONES ({selectedMilestones.filter(m => m.status === 'completed').length}/{selectedMilestones.length})
+              </Text>
+
+              <ScrollView style={{ maxHeight: 240 }} showsVerticalScrollIndicator={false}>
+                {selectedMilestones.length === 0 ? (
+                  <Text style={[styles.emptySubtitle, { marginVertical: 14 }]}>
+                    No milestones yet. Add your first step below!
+                  </Text>
+                ) : (
+                  selectedMilestones.map(ms => {
+                    const done = ms.status === 'completed';
+                    return (
+                      <View
+                        key={ms.id}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 10,
+                          paddingVertical: 10,
+                          borderBottomWidth: 1,
+                          borderBottomColor: 'rgba(255,255,255,0.05)'
+                        }}
+                      >
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}
+                          onPress={() => handleToggleMilestone(ms.id)}
+                        >
+                          <Ionicons
+                            name={done ? 'checkbox' : 'square-outline'}
+                            size={20}
+                            color={done ? COLORS.success : COLORS.textSecondary}
+                          />
+                          <Text
+                            style={{
+                              flex: 1,
+                              fontFamily: FONTS.medium,
+                              fontSize: 13,
+                              color: done ? COLORS.textMuted : COLORS.textPrimary,
+                              textDecorationLine: done ? 'line-through' : 'none'
+                            }}
+                          >
+                            {ms.title}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => handleDeleteMilestone(ms.id)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Ionicons name="close-circle-outline" size={18} color={COLORS.textMuted} />
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  })
+                )}
+              </ScrollView>
+
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                <TextInput
+                  style={[styles.modalInput, { flex: 1 }]}
+                  value={newMilestoneTitle}
+                  onChangeText={setNewMilestoneTitle}
+                  placeholder="Add milestone (e.g. Finish wireframes)"
+                  placeholderTextColor={COLORS.textMuted}
+                  returnKeyType="done"
+                  onSubmitEditing={handleAddMilestone}
+                />
+                <TouchableOpacity
+                  style={[styles.createBtn, { marginTop: 0, paddingHorizontal: 16, justifyContent: 'center' }]}
+                  onPress={handleAddMilestone}
+                >
+                  <Text style={styles.createBtnText}>Add</Text>
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                style={[
+                  styles.toggleBtn,
+                  { alignSelf: 'stretch', justifyContent: 'center', marginTop: 4, paddingVertical: 10 },
+                  selectedProject.status === 'completed' && styles.toggleBtnDone
+                ]}
+                onPress={() => toggleProjectStatus(selectedProject.id, selectedProject.status)}
+              >
+                <Ionicons
+                  name={selectedProject.status === 'completed' ? 'checkmark-circle' : 'ellipse-outline'}
+                  size={16}
+                  color={selectedProject.status === 'completed' ? COLORS.success : COLORS.textSecondary}
+                />
+                <Text style={[styles.toggleBtnText, selectedProject.status === 'completed' && { color: COLORS.success }]}>
+                  {selectedProject.status === 'completed' ? 'Completed — Tap to Reopen' : 'Mark Project Complete'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

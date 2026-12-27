@@ -144,17 +144,22 @@ export default function AcademicScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Header */}
+        {/* Header — compact single row inside padding (no duplicate stack title overflow) */}
         <View style={styles.headerRow}>
-          <View>
-            <Text style={styles.headerTitle}>Academic Workspace</Text>
-            <Text style={styles.headerSubtitle}>{activeSemester.name || 'Semester Overview'}</Text>
+          <View style={{ flex: 1, marginRight: 12 }}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {activeSemester.name || 'Current Semester'}
+            </Text>
+            <Text style={styles.headerSubtitle}>
+              {courses.length} enrolled course{courses.length === 1 ? '' : 's'}
+            </Text>
           </View>
           <TouchableOpacity 
             style={styles.addCourseBtn}
             onPress={() => setAddCourseModalVisible(true)}
+            activeOpacity={0.85}
           >
-            <Ionicons name="add" size={20} color="#000" />
+            <Ionicons name="add" size={18} color={COLORS.bg} />
             <Text style={styles.addCourseBtnText}>Add Course</Text>
           </TouchableOpacity>
         </View>
@@ -183,7 +188,7 @@ export default function AcademicScreen({ navigation }) {
 
           <View style={styles.metricCard}>
             <Text style={styles.metricLabel}>Syllabus</Text>
-            <Text style={[styles.metricValue, { color: '#3b82f6' }]}>
+            <Text style={[styles.metricValue, { color: COLORS.gold }]}>
               {dashboard.semesterSummary.overallSyllabusPercentage}%
             </Text>
             <Text style={styles.metricSub}>Progress</Text>
@@ -214,7 +219,7 @@ export default function AcademicScreen({ navigation }) {
                   <Text style={styles.examCourse}>{exam.courseName} ({exam.courseCode})</Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={[styles.examDays, { color: exam.daysRemaining <= 3 ? '#ef4444' : '#f59e0b' }]}>
+                  <Text style={[styles.examDays, { color: exam.daysRemaining <= 3 ? COLORS.danger : COLORS.warning }]}>
                     {exam.daysRemaining === 0 ? 'Today!' : `${exam.daysRemaining}d left`}
                   </Text>
                   <Text style={styles.examDate}>{exam.examDate || exam.dueDate}</Text>

@@ -1410,16 +1410,29 @@ export default function DashboardScreen() {
                       {weekDays.map((dayName, idx) => {
                         const cellDate = new Date(startOfWeek);
                         cellDate.setDate(startOfWeek.getDate() + idx);
-                        const isSelected = cellDate.toDateString() === now.toDateString();
+                        const cellDateStr = cellDate.toLocaleDateString('en-CA');
+                        const cellTasks = tasks.filter(t => t.date === cellDateStr);
+                        const isToday = cellDate.toDateString() === now.toDateString();
+                        const isSelected = selectedCalendarDate === cellDateStr || (!selectedCalendarDate && isToday);
                         return (
-                          <View key={dayName} style={styles.weeklyDayCol}>
-                            <Text style={styles.weeklyDayNameLabel}>{dayName}</Text>
+                          <TouchableOpacity
+                            key={dayName}
+                            style={styles.weeklyDayCol}
+                            activeOpacity={0.75}
+                            onPress={() => setSelectedCalendarDate(cellDateStr)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Open schedule for ${dayName} ${cellDate.getDate()}`}
+                          >
+                            <Text style={[styles.weeklyDayNameLabel, isToday && { color: '#C2A878' }]}>{dayName}</Text>
                             <View style={[styles.weeklyDayNumberCircle, isSelected && styles.weeklyDayNumberCircleActive]}>
                               <Text style={[styles.weeklyDayNumberText, isSelected && styles.weeklyDayNumberTextActive]}>
                                 {cellDate.getDate()}
                               </Text>
                             </View>
-                          </View>
+                            {cellTasks.length > 0 && (
+                              <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: cellTasks.every(t => t.completed) ? '#7C9B7A' : '#C2A878', marginTop: 4 }} />
+                            )}
+                          </TouchableOpacity>
                         );
                       })}
                     </View>
