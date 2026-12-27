@@ -47,6 +47,8 @@ let miniTimerInterval = null;
 let miniTimerSecondsLeft = 25 * 60;
 let miniTimerIsRunning = false;
 let miniTimerTotalSeconds = 25 * 60;
+let activeFocusTaskId = null;
+let activeFocusTaskTitle = '';
 
 /**
  * Initializes the Daily Command Center UI.
@@ -139,23 +141,20 @@ export function renderCommandCenter() {
     <!-- Top Hero Section -->
     <div class="command-center-hero" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px; margin-bottom: 24px;">
       <div>
-        <div style="font-size: 13px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px;">
-          ${dateFormatted} · Daily Command Center
+        <div style="font-size: 12px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px;">
+          ${dateFormatted} · Today
         </div>
         <h1 style="font-size: 26px; font-weight: 800; margin: 0; color: var(--text-primary); letter-spacing: -0.02em;">
           ${escapeHtml(greeting)}
         </h1>
         <p style="font-size: 13px; color: var(--text-secondary); margin: 6px 0 0 0;">
-          Here is your high-impact summary for today. Stay focused and execute.
+          Your plan, focus timer, and progress for today — all in one place.
         </p>
       </div>
 
       <div style="display: flex; gap: 10px; align-items: center;">
-        <button id="cc-quick-task-btn" class="btn-primary" style="padding: 8px 16px; font-size: 13px; font-weight: 600; border-radius: 8px; display: flex; align-items: center; gap: 6px; cursor: pointer;">
-          <span>+</span> Quick Task
-        </button>
         <button id="cc-open-capture-btn" class="btn-secondary" style="padding: 8px 14px; font-size: 13px; font-weight: 600; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid var(--border-color); color: var(--text-primary); cursor: pointer;">
-          ⚡ Quick Capture
+          Quick Note / Expense
         </button>
       </div>
     </div>
@@ -181,7 +180,7 @@ export function renderCommandCenter() {
       <!-- Habits Metric -->
       <div class="card" style="padding: 16px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-color);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-          <span style="font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase;">Habits Consistency</span>
+          <span style="font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase;">Habits</span>
           <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(16, 185, 129, 0.15); color: #10b981; font-weight: 700;">
             ${stats.habitsPct}%
           </span>
@@ -235,7 +234,7 @@ export function renderCommandCenter() {
         <div class="card" style="padding: 20px; border-radius: 14px; background: linear-gradient(135deg, rgba(212, 175, 55, 0.12) 0%, rgba(26, 26, 26, 0.8) 100%); border: 1px solid rgba(212, 175, 55, 0.35); position: relative; overflow: hidden;">
           <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px;">
             <span style="background: var(--accent); color: #000; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase; letter-spacing: 0.05em;">
-              Next Best Action
+              Do This Next
             </span>
             <span style="font-size: 11px; font-weight: 600; color: var(--text-secondary);">${nextAction.badge}</span>
           </div>
@@ -257,18 +256,25 @@ export function renderCommandCenter() {
         <div class="card" style="padding: 20px; border-radius: 14px; background: var(--bg-card); border: 1px solid var(--border-color);">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
             <div>
-              <h3 style="font-size: 16px; font-weight: 700; margin: 0; color: var(--text-primary);">Priority Actions</h3>
-              <span style="font-size: 12px; color: var(--text-secondary);">Top tasks & deadlines requiring your attention</span>
+              <h3 style="font-size: 16px; font-weight: 700; margin: 0; color: var(--text-primary);">Up Next</h3>
+              <span style="font-size: 12px; color: var(--text-secondary);">Most important tasks & deadlines</span>
             </div>
             <button id="cc-view-all-tasks-btn" style="background: none; border: none; color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer;">
-              View All Tasks →
+              Open Week View →
             </button>
           </div>
 
           <div id="cc-priority-list" style="display: flex; flex-direction: column; gap: 10px;">
             ${priorityActions.length === 0 ? `
-              <div style="padding: 24px; text-align: center; color: var(--text-secondary); font-size: 13px;">
-                🎉 No pending priority actions! You're completely caught up for today.
+              <div style="padding: 20px; text-align: center; color: var(--text-secondary); font-size: 13px;">
+                <div style="margin-bottom: 10px;">Nothing pending for today — you're all caught up!</div>
+                ${tasks.length === 0 ? `
+                  <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">New here? Start with a simple plan:</div>
+                  <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
+                    <button type="button" id="cc-template-college" style="padding: 6px 12px; border-radius: 8px; background: rgba(194,168,120,0.12); border: 1px solid rgba(194,168,120,0.35); color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer;">Add College Day</button>
+                    <button type="button" id="cc-template-exam" style="padding: 6px 12px; border-radius: 8px; background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.35); color: #60a5fa; font-size: 12px; font-weight: 600; cursor: pointer;">Add Exam Prep</button>
+                  </div>
+                ` : ''}
               </div>
             ` : priorityActions.map(action => `
               <div class="priority-action-row" style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 8px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); gap: 12px;">
@@ -301,8 +307,8 @@ export function renderCommandCenter() {
         <!-- 7-Day Weekly Outlook Strip -->
         <div class="card" style="padding: 20px; border-radius: 14px; background: var(--bg-card); border: 1px solid var(--border-color);">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-            <h3 style="font-size: 16px; font-weight: 700; margin: 0; color: var(--text-primary);">Weekly Outlook</h3>
-            <span style="font-size: 12px; color: var(--text-secondary);">Workload distribution</span>
+            <h3 style="font-size: 16px; font-weight: 700; margin: 0; color: var(--text-primary);">This Week</h3>
+            <span style="font-size: 12px; color: var(--text-secondary);">Done vs planned</span>
           </div>
 
           <div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px;">
@@ -364,7 +370,7 @@ export function renderCommandCenter() {
         <!-- Wellbeing & Daily Core Widget -->
         <div class="card" style="padding: 20px; border-radius: 14px; background: var(--bg-card); border: 1px solid var(--border-color);">
           <h4 style="font-size: 14px; font-weight: 700; margin: 0 0 14px 0; color: var(--text-primary);">
-            Progress & Life OS
+            Today's Summary
           </h4>
 
           <div style="display: flex; flex-direction: column; gap: 12px;">
@@ -382,8 +388,8 @@ export function renderCommandCenter() {
             <!-- Spending Today -->
             <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
               <div>
-                <div style="font-size: 13px; font-weight: 700; color: var(--text-primary);">Daily Spending</div>
-                <div style="font-size: 11px; color: var(--text-secondary);">Today's recorded outflows</div>
+                <div style="font-size: 13px; font-weight: 700; color: var(--text-primary);">Spent Today</div>
+                <div style="font-size: 11px; color: var(--text-secondary);">Logged expenses</div>
               </div>
               <div style="font-size: 14px; font-weight: 800; color: ${todaySpend > 0 ? '#f59e0b' : 'var(--text-secondary)'};">
                 ${formatCurrency(todaySpend, { currency: 'INR' })}
@@ -393,16 +399,16 @@ export function renderCommandCenter() {
             <!-- Workspace Quick Shortcuts -->
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px;">
               <button id="cc-nav-academic" style="padding: 10px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); color: var(--text-primary); font-size: 12px; font-weight: 600; cursor: pointer; text-align: left;">
-                🎓 Academic
+                🎓 Study & Classes
               </button>
               <button id="cc-nav-finance" style="padding: 10px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); color: var(--text-primary); font-size: 12px; font-weight: 600; cursor: pointer; text-align: left;">
-                💰 Finance
+                💰 Money
               </button>
               <button id="cc-nav-wellbeing" style="padding: 10px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); color: var(--text-primary); font-size: 12px; font-weight: 600; cursor: pointer; text-align: left;">
-                🌿 Wellbeing
+                🌿 Health
               </button>
               <button id="cc-nav-ai" style="padding: 10px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); color: var(--text-primary); font-size: 12px; font-weight: 600; cursor: pointer; text-align: left;">
-                ✨ AI Assistant
+                ✨ Assistant
               </button>
             </div>
           </div>
@@ -419,6 +425,42 @@ export function renderCommandCenter() {
  * Attaches interactive listeners to Command Center elements.
  */
 function attachCommandCenterEvents(container, tasks, habits, habitLogs, hydration) {
+  // Starter templates for brand-new empty accounts
+  const applyStarterTemplate = (kind) => {
+    const todayStr = new Date().toLocaleDateString('en-CA');
+    const existing = getStorageItem('tasks', []);
+    const now = Date.now();
+    const presets = kind === 'exam'
+      ? [
+          { title: 'Review key notes & formulas', category: 'study', priority: 'high' },
+          { title: 'Solve 1 past paper (timed)', category: 'study', priority: 'high' },
+          { title: 'Revise weak topics with flashcards', category: 'study', priority: 'medium' }
+        ]
+      : [
+          { title: 'Plan top 3 priorities for today', category: 'personal', priority: 'high' },
+          { title: 'Review today’s lecture notes', category: 'study', priority: 'medium' },
+          { title: 'Complete one 25-min focus session', category: 'study', priority: 'medium' }
+        ];
+    const created = presets.map((p, idx) => ({
+      id: `t_tpl_${now}_${idx}`,
+      title: p.title,
+      desc: '',
+      date: todayStr,
+      category: p.category,
+      priority: p.priority,
+      status: 'todo',
+      completed: false,
+      updated_at: now
+    }));
+    setStorageItem('tasks', [...existing, ...created]);
+    renderCommandCenter();
+  };
+
+  const tplCollegeBtn = container.querySelector('#cc-template-college');
+  const tplExamBtn = container.querySelector('#cc-template-exam');
+  if (tplCollegeBtn) tplCollegeBtn.addEventListener('click', () => applyStarterTemplate('college'));
+  if (tplExamBtn) tplExamBtn.addEventListener('click', () => applyStarterTemplate('exam'));
+
   // Quick Task button
   const quickTaskBtn = container.querySelector('#cc-quick-task-btn');
   if (quickTaskBtn) {
@@ -517,8 +559,10 @@ function attachCommandCenterEvents(container, tasks, habits, habitLogs, hydratio
   focusBtns.forEach(btn => {
     btn.addEventListener('click', () => {
       const title = decodeURIComponent(btn.dataset.title || 'Task');
+      activeFocusTaskId = btn.dataset.id || null;
+      activeFocusTaskTitle = title;
       const modeLabel = container.querySelector('#cc-timer-mode-label');
-      if (modeLabel) modeLabel.textContent = title.slice(0, 16);
+      if (modeLabel) modeLabel.textContent = title.slice(0, 18);
       startMiniTimer();
     });
   });
@@ -605,13 +649,36 @@ function startMiniTimer() {
       updateMiniTimerDisplay();
     } else {
       pauseMiniTimer();
+      const minsCompleted = Math.max(1, Math.round(miniTimerTotalSeconds / 60));
       addXP(25);
-      logDailyActivity('focus', 1);
+      logDailyActivity('focus', minsCompleted);
 
       // Increment pomodoro stats
       const stats = getStorageItem('pomodoro_stats', { roundsToday: 0 });
       stats.roundsToday = (Number(stats.roundsToday) || 0) + 1;
+      stats.date = new Date().toLocaleDateString('en-CA');
       setStorageItem('pomodoro_stats', stats);
+
+      // Persist real focus session record (used by Weekly Review & connected task insights)
+      const sessions = getStorageItem('pomodoro_sessions', []);
+      sessions.unshift({
+        id: `ps_${Date.now()}`,
+        taskId: activeFocusTaskId,
+        taskTitle: activeFocusTaskTitle || 'Focus Session',
+        durationMinutes: minsCompleted,
+        date: new Date().toLocaleDateString('en-CA'),
+        timestamp: Date.now()
+      });
+      setStorageItem('pomodoro_sessions', sessions.slice(0, 200));
+
+      if (activeFocusTaskId) {
+        const allTasks = getStorageItem('tasks', []);
+        const target = allTasks.find(t => t.id === activeFocusTaskId);
+        if (target) {
+          target.focusMinutes = (Number(target.focusMinutes) || 0) + minsCompleted;
+          setStorageItem('tasks', allTasks);
+        }
+      }
 
       renderCommandCenter();
     }

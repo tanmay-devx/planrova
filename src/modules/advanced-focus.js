@@ -58,27 +58,11 @@ export function initZenMode() {
 }
 
 export function initLivePresence() {
-  const presenceCount = document.getElementById('presence-count-sidebar') || document.getElementById('presence-count');
-  if (!presenceCount) return;
-  
-  // Base number of simulated users
-  let baseUsers = Math.floor(Math.random() * 15) + 10; 
-  
-  presenceCount.textContent = `${baseUsers} studying now`;
-  
-  // Randomly fluctuate the number every few seconds to make it feel alive
-  setInterval(() => {
-    // 30% chance to change
-    if (Math.random() > 0.7) {
-      const change = Math.random() > 0.5 ? 1 : -1;
-      baseUsers += change;
-      // Keep it somewhat realistic
-      if (baseUsers < 5) baseUsers = 5;
-      if (baseUsers > 40) baseUsers = 40;
-      
-      presenceCount.textContent = `${baseUsers} studying now`;
-    }
-  }, 4000);
+  // Removed simulated random "studying now" counter — hide widget until real presence exists
+  const widget = document.getElementById('presence-widget-sidebar') || document.getElementById('presence-widget');
+  if (widget) {
+    widget.style.display = 'none';
+  }
 }
 
 export function initCollapsibleSections() {

@@ -159,32 +159,32 @@ export default function RootNavigator() {
       <Stack.Screen 
         name="FocusWorkspace" 
         component={FocusScreen} 
-        options={{ title: 'Focus Timer' }} 
+        options={{ title: 'Focus' }} 
       />
       <Stack.Screen 
         name="NotesWorkspace" 
         component={NotesScreen} 
-        options={{ title: 'Subject Notes' }} 
+        options={{ title: 'Notes' }} 
       />
       <Stack.Screen 
         name="BudgetWorkspace" 
         component={BudgetScreen} 
-        options={{ title: 'Student Budget' }} 
+        options={{ title: 'Daily Spend' }} 
       />
       <Stack.Screen 
         name="HydrationWorkspace" 
         component={HydrationScreen} 
-        options={{ title: 'Water Log' }} 
+        options={{ title: 'Water' }} 
       />
       <Stack.Screen 
         name="ProfileWorkspace" 
         component={ProfileScreen} 
-        options={{ title: 'Student Profile' }} 
+        options={{ title: 'Profile' }} 
       />
       <Stack.Screen 
         name="NotificationCenterWorkspace" 
         component={NotificationCenterScreen} 
-        options={{ title: 'Quiet Hours & Reminders' }} 
+        options={{ title: 'Reminders' }} 
       />
       <Stack.Screen 
         name="AlarmWorkspace" 
@@ -194,32 +194,32 @@ export default function RootNavigator() {
       <Stack.Screen 
         name="CalculatorWorkspace" 
         component={CalculatorScreen} 
-        options={{ title: 'Study Calculator', headerShown: false }} 
+        options={{ title: 'Calculator', headerShown: false }} 
       />
       <Stack.Screen 
         name="AcademicWorkspace" 
         component={AcademicScreen} 
-        options={{ title: 'Academic Workspace' }} 
+        options={{ title: 'Classes & GPA' }} 
       />
       <Stack.Screen 
         name="FinanceWorkspace" 
         component={FinanceScreen} 
-        options={{ title: 'Finance Workspace' }} 
+        options={{ title: 'Money' }} 
       />
       <Stack.Screen 
         name="WellbeingWorkspace" 
         component={WellbeingScreen} 
-        options={{ title: 'Wellbeing Workspace' }} 
+        options={{ title: 'Health' }} 
       />
       <Stack.Screen 
         name="AIAssistantWorkspace" 
         component={AIAssistantScreen} 
-        options={{ title: 'AI Assistant' }} 
+        options={{ title: 'Assistant' }} 
       />
       <Stack.Screen 
         name="ProjectsWorkspace" 
         component={ProjectsScreen} 
-        options={{ title: 'Projects & Milestones' }} 
+        options={{ title: 'Projects' }} 
       />
     </Stack.Navigator>
   );

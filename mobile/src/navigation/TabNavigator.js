@@ -312,11 +312,11 @@ export default function TabNavigator() {
           },
           tabBarLabel: ({ focused, color }) => {
             const labelMap = {
-              Home: 'Home',
+              Home: 'Today',
               Habits: 'Habits',
-              Notes: 'Study',
+              Notes: 'Notes',
               Timer: 'Focus',
-              Schedule: 'Schedule'
+              Schedule: 'Planner'
             };
             return (
             <Text 

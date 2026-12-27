@@ -13,12 +13,12 @@ const defaultState = {
 };
 
 const CORE_STAGES = [
-  { minLevel: 1, name: 'Basic Core', msg: 'Focus Core is online. Complete tasks to power it up!' },
-  { minLevel: 3, name: 'Dual Core', msg: 'Focus Core has evolved to Dual Core status!' },
-  { minLevel: 5, name: 'Tri-Core', msg: 'Focus Core is glowing brightly with clean energy!' },
-  { minLevel: 10, name: 'Quad-Core', msg: 'Focus Core is highly efficient and spinning rapidly!' },
-  { minLevel: 15, name: 'Nova Core', msg: 'Focus Core is pulsing at maximum focus capacity!' },
-  { minLevel: 20, name: 'Quantum Core', msg: 'Focus Core has reached ultimate quantum synchronization!' }
+  { minLevel: 1, name: 'Starter', msg: 'Every completed task builds momentum.' },
+  { minLevel: 3, name: 'Steady', msg: 'Nice rhythm — keep showing up!' },
+  { minLevel: 5, name: 'Focused', msg: 'Strong consistency this week.' },
+  { minLevel: 10, name: 'Dedicated', msg: 'Your study habit is really paying off.' },
+  { minLevel: 15, name: 'Mastery', msg: 'Deep focus is second nature now.' },
+  { minLevel: 20, name: 'Pro Scholar', msg: 'Top-tier daily consistency!' }
 ];
 
 export function getCoreSVG(level, isSleepy, isThirsty) {
@@ -269,12 +269,12 @@ function updateUI() {
     petContainer.innerHTML = getCoreSVG(state.level, isSleepy, isThirsty);
     
     if (isThirsty) {
-      petMsg.textContent = "Focus Core depleted. Log hydration to revive.";
-      petContainer.style.opacity = '0.5';
+      petMsg.textContent = "Grab a glass of water when you get a chance.";
+      petContainer.style.opacity = '0.65';
       petContainer.style.animation = 'none';
     } else if (isSleepy) {
-      petMsg.textContent = "Focus Core is in low-power standby mode. Complete a task to activate.";
-      petContainer.style.opacity = '0.7';
+      petMsg.textContent = "Ready when you are — start with one small task.";
+      petContainer.style.opacity = '0.8';
       petContainer.style.animation = 'floatFlame 4s ease-in-out infinite alternate';
     } else {
       petMsg.textContent = currentStage.msg;
@@ -359,25 +359,72 @@ function calculateWeeklyGrade(tasksCount) {
 }
 
 export function populateWeekInReview() {
-  const state = getStorageItem(GAMIFICATION_KEY, defaultState);
-  
-  const weeklyTasks = Math.max(state.tasksCompletedToday * 4, 12);
-  const weeklyFocusMins = Math.max(state.focusMinutesToday * 3, 120);
-  const focusHours = Math.round(weeklyFocusMins / 60);
-  
-  const grade = calculateWeeklyGrade(weeklyTasks);
-  
+  const tasks = getStorageItem('tasks', []);
+  const pomoStats = getStorageItem('pomodoro_stats', { roundsToday: 0 });
+  const sessions = getStorageItem('pomodoro_sessions', []);
+
+  // Build YYYY-MM-DD set for the last 7 local days
+  const now = new Date();
+  const last7Days = new Set();
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    last7Days.add(d.toLocaleDateString('en-CA'));
+  }
+
+  // Real completed tasks in the last 7 days + real best day
+  const dayCounts = {};
+  let weeklyTasks = 0;
+  tasks.forEach((t) => {
+    if (!t || !t.completed) return;
+    const completedDay = t.completedAt
+      ? new Date(t.completedAt).toLocaleDateString('en-CA')
+      : (t.date || '');
+    if (last7Days.has(completedDay)) {
+      weeklyTasks++;
+      dayCounts[completedDay] = (dayCounts[completedDay] || 0) + 1;
+    }
+  });
+
+  // Real focus minutes from pomodoro_sessions (falling back to today's rounds × 25m)
+  let weeklyFocusMins = 0;
+  if (Array.isArray(sessions) && sessions.length > 0) {
+    sessions.forEach((s) => {
+      if (!s) return;
+      const dayKey = s.date || (s.timestamp ? new Date(s.timestamp).toLocaleDateString('en-CA') : '');
+      if (last7Days.has(dayKey)) {
+        weeklyFocusMins += Number(s.durationMinutes ?? s.minutes ?? 25) || 0;
+      }
+    });
+  } else {
+    const state = getStorageItem(GAMIFICATION_KEY, defaultState);
+    weeklyFocusMins = Math.max(Number(state.focusMinutesToday) || 0, (Number(pomoStats.roundsToday) || 0) * 25);
+  }
+
+  const focusHours = weeklyFocusMins >= 60
+    ? `${(weeklyFocusMins / 60).toFixed(1).replace(/\.0$/, '')}h`
+    : `${weeklyFocusMins}m`;
+
+  const grade = weeklyTasks === 0 && weeklyFocusMins === 0 ? '—' : calculateWeeklyGrade(weeklyTasks);
+
+  let bestDayLabel = '—';
+  let bestCount = 0;
+  Object.entries(dayCounts).forEach(([dk, count]) => {
+    if (count > bestCount) {
+      bestCount = count;
+      bestDayLabel = new Date(`${dk}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
+    }
+  });
+
   const scoreEl = document.getElementById('wr-score');
   const tasksEl = document.getElementById('wr-tasks');
   const focusEl = document.getElementById('wr-focus');
   const bestDayEl = document.getElementById('wr-best-day');
-  
+
   if (scoreEl) scoreEl.textContent = grade;
-  if (tasksEl) tasksEl.textContent = weeklyTasks;
-  if (focusEl) focusEl.textContent = `${focusHours}h`;
-  
-  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  if (bestDayEl) bestDayEl.textContent = days[new Date().getDay() - 1] || 'Friday';
+  if (tasksEl) tasksEl.textContent = String(weeklyTasks);
+  if (focusEl) focusEl.textContent = focusHours;
+  if (bestDayEl) bestDayEl.textContent = bestDayLabel;
 }
 
 function playLevelUpEffect(level) {
@@ -423,7 +470,7 @@ function playLevelUpEffect(level) {
     <div style="width: 80px; height: 80px; margin: 0 auto 20px auto; animation: floatFlame 3s ease-in-out infinite alternate;">${svgHTML}</div>
     <h2 style="font-family: var(--font-display); font-size: 26px; font-weight: 800; color: #fff; margin-bottom: 8px;">Level Up!</h2>
     <p style="font-size: 14px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 24px;">
-      Your Focus Core has evolved to <strong>${currentStage.name}</strong> at Level ${level}!
+      You reached <strong>${currentStage.name}</strong> at Level ${level}!
     </p>
     <button class="btn-primary" id="level-up-confirm-btn" style="width: 100%; padding: 12px; border-radius: 12px; font-weight: 700;">Continue ✓</button>
   `;

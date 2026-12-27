@@ -17,26 +17,26 @@ import { auth } from '../firebase';
 import { COLORS, FONTS, RADII } from '../theme';
 import { FadeInView, PressScale } from './Motion';
 
-// Organized into 4 focused life/study pillars — zero duplicates of bottom tabs (Notes/Timer)
+// Organized into 4 simple pillars with everyday wording — zero duplicates of bottom tabs
 const HUB_SECTIONS = [
   {
-    id: 'academics',
-    title: 'Academics',
+    id: 'study',
+    title: 'Study',
     accent: COLORS.gold,
     bg: COLORS.goldSoft,
     items: [
       {
         id: 'academic',
         screenName: 'AcademicWorkspace',
-        title: 'Academic',
-        desc: 'Courses, attendance & GPA simulator',
+        title: 'Classes & GPA',
+        desc: 'Courses, attendance & grades',
         icon: 'school-outline',
       },
       {
         id: 'projects',
         screenName: 'ProjectsWorkspace',
         title: 'Projects',
-        desc: 'Roadmaps & milestones',
+        desc: 'Goals & step-by-step tasks',
         icon: 'briefcase-outline',
       },
       {
@@ -50,7 +50,7 @@ const HUB_SECTIONS = [
   },
   {
     id: 'time',
-    title: 'Time & Alerts',
+    title: 'Alarms & Alerts',
     accent: COLORS.warning,
     bg: 'rgba(232, 207, 160, 0.12)',
     items: [
@@ -58,14 +58,14 @@ const HUB_SECTIONS = [
         id: 'alarm',
         screenName: 'AlarmWorkspace',
         title: 'Alarms & Sleep',
-        desc: 'Wake missions & sleep logs',
+        desc: 'Wake-up alarms & sleep logs',
         icon: 'alarm-outline',
       },
       {
         id: 'notifications',
         screenName: 'NotificationCenterWorkspace',
         title: 'Reminders',
-        desc: 'Quiet hours & nudge style',
+        desc: 'Quiet hours & alert style',
         icon: 'notifications-outline',
       },
     ],
@@ -79,51 +79,51 @@ const HUB_SECTIONS = [
       {
         id: 'water',
         screenName: 'HydrationWorkspace',
-        title: 'Water Log',
-        desc: 'Daily hydration & streaks',
+        title: 'Water',
+        desc: 'Daily intake & goal',
         icon: 'water-outline',
       },
       {
         id: 'wellbeing',
         screenName: 'WellbeingWorkspace',
-        title: 'Wellbeing',
-        desc: 'Check-ins & daily routines',
+        title: 'Health',
+        desc: 'Mood check-in & routines',
         icon: 'heart-outline',
       },
       {
         id: 'budget',
         screenName: 'BudgetWorkspace',
-        title: 'Budget',
-        desc: 'Monthly spending & split bills',
+        title: 'Daily Spend',
+        desc: 'Quick expenses & split bills',
         icon: 'cash-outline',
       },
       {
         id: 'finance',
         screenName: 'FinanceWorkspace',
-        title: 'Finance',
-        desc: 'Accounts, goals & cashflow',
+        title: 'Money',
+        desc: 'Accounts, budgets & savings',
         icon: 'card-outline',
       },
     ],
   },
   {
-    id: 'assistant',
-    title: 'Assistant & You',
+    id: 'more',
+    title: 'More',
     accent: COLORS.textPrimary,
     bg: 'rgba(243, 241, 236, 0.08)',
     items: [
       {
         id: 'ai',
         screenName: 'AIAssistantWorkspace',
-        title: 'AI Assistant',
-        desc: 'Smart daily planning help',
+        title: 'Assistant',
+        desc: 'Ask for planning help',
         icon: 'sparkles-outline',
       },
       {
         id: 'profile',
         screenName: 'ProfileWorkspace',
         title: 'Profile',
-        desc: 'ID card, badges & settings',
+        desc: 'ID card, badges & sign out',
         icon: 'person-outline',
       },
     ],

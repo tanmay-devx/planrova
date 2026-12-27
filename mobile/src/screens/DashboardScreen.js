@@ -121,10 +121,10 @@ export default function DashboardScreen() {
   const [expenses] = useFirestoreData('expenses', []);
   
   const defaultDashboardConfig = [
-    { id: "quests", title: "Daily Quests", visible: true, size: "full" },
-    { id: "productivity", title: "Today's Productivity", visible: true, size: "full" },
+    { id: "quests", title: "Daily Goals", visible: true, size: "full" },
+    { id: "productivity", title: "Today's Progress", visible: true, size: "full" },
     { id: "tasks", title: "Today's Tasks", visible: true, size: "full" },
-    { id: "calendar", title: "Study Calendar", visible: true, size: "full" }
+    { id: "calendar", title: "Calendar", visible: true, size: "full" }
   ];
   const [dashboardConfig, setDashboardConfig] = useFirestoreData('dashboard_config', defaultDashboardConfig);
 
