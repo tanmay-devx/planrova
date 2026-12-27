@@ -161,7 +161,7 @@ export function renderCommandCenter() {
     </div>
 
     <!-- 4 High-Level Metric Cards -->
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 24px;">
+    <div class="cc-kpi-grid">
       <!-- Tasks Metric -->
       <div class="card" style="padding: 16px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-color);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
@@ -228,7 +228,7 @@ export function renderCommandCenter() {
     </div>
 
     <!-- Main 2-Column Grid -->
-    <div style="display: grid; grid-template-columns: 2fr 1.2fr; gap: 20px; align-items: start; margin-bottom: 24px;">
+    <div class="cc-main-grid">
       <!-- LEFT COLUMN -->
       <div style="display: flex; flex-direction: column; gap: 20px;">
         <!-- Next Best Action Card (Featured Recommendation) -->

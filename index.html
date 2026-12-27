@@ -110,13 +110,14 @@
         </div>
 
         <!-- Coins Counter -->
-        <div class="coins-container" style="display: flex; align-items: center; justify-content: space-between; margin-top: 8px; font-size: 11px; font-weight: 600; color: #fbbf24; background: rgba(251,191,36,0.06); padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(251,191,36,0.12);">
-          <div style="display: flex; align-items: center; gap: 4px;">
+        <div class="coins-container" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 11px; font-weight: 600; color: #fbbf24; background: rgba(251,191,36,0.06); padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(251,191,36,0.12); white-space: nowrap;">
+          <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
             <span>🪙</span>
-            <span id="coin-display">0</span> <span style="font-weight: 500; opacity: 0.8;">Coins</span>
+            <span id="coin-display">0</span>
+            <span style="font-weight: 500; opacity: 0.8;">Coins</span>
           </div>
-          <button id="open-shop-btn" style="background: none; border: none; color: #fbbf24; cursor: pointer; font-size: 10px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em; display: flex; align-items: center; gap: 2px;">
-            Shop 🛒
+          <button id="open-shop-btn" style="background: none; border: none; color: #fbbf24; cursor: pointer; font-size: 10px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 2px 4px;">
+            <span>Shop</span> <span>🛒</span>
           </button>
         </div>
 

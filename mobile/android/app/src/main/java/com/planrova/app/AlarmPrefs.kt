@@ -122,7 +122,7 @@ object AlarmPrefs {
         return withCrossProcessLock(context) {
             val file = File(storageDir(context), FILE_ALARMS)
             val stored = readTextSafe(file)
-            if (!stored.isNullOrBlank()) return stored
+            if (!stored.isNullOrBlank()) return@withCrossProcessLock stored
 
             // Migrate from legacy DE/CE SharedPreferences if present
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -133,7 +133,7 @@ object AlarmPrefs {
                     val fromDe = dePrefs.getString(LEGACY_KEY_ALARMS, null)
                     if (!fromDe.isNullOrBlank()) {
                         atomicWrite(file, fromDe)
-                        return fromDe
+                        return@withCrossProcessLock fromDe
                     }
                 } catch (e: Exception) {
                     // ignore
@@ -146,13 +146,13 @@ object AlarmPrefs {
                     val fromCe = cePrefs.getString(LEGACY_KEY_ALARMS, null)
                     if (!fromCe.isNullOrBlank()) {
                         atomicWrite(file, fromCe)
-                        return fromCe
+                        return@withCrossProcessLock fromCe
                     }
                 } catch (e: Exception) {
                     // ignore
                 }
             }
-            return "[]"
+            "[]"
         }
     }
 
