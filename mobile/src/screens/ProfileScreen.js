@@ -280,7 +280,7 @@ export default function ProfileScreen() {
   const completedTasksCount = tasks.filter(t => t.completed).length;
   const chaiCount = hydrationLogs.filter(log => (log.name || '').toLowerCase() === 'cutting chai').length;
 
-  const isHydrationHero = hydration.water >= hydration.target;
+  const isHydrationHero = (hydration?.target || 0) > 0 && (hydration?.water || 0) >= hydration.target;
   const isFocusBeast = pomodoroStats.roundsToday >= 2;
   const isChaiAddict = chaiCount >= 3;
   const isSyllabusShredder = completedTasksCount >= 5;

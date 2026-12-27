@@ -221,11 +221,14 @@ function renderWaterLogsList(logs) {
     return;
   }
   
-  // Sort descending safely
-  const sorted = [...logs].sort((a,b) => {
-    const timeA = a.timestamp || '';
-    const timeB = b.timestamp || '';
-    return timeB.localeCompare(timeA);
+  // Sort descending safely (handles numeric epoch ms timestamps & string times)
+  const sorted = [...logs].sort((a, b) => {
+    const timeA = a?.timestamp;
+    const timeB = b?.timestamp;
+    if (typeof timeA === 'number' && typeof timeB === 'number') {
+      return timeB - timeA;
+    }
+    return String(timeB || '').localeCompare(String(timeA || ''));
   });
   
   sorted.slice(0, 10).forEach(log => {
@@ -357,8 +360,10 @@ function setupHydrationEvents() {
       
       if (goalInput && intervalSelect && quietCheck) {
         const settings = getStorageItem(HYDRATION_SETTINGS_KEY, defaultSettings);
-        settings.goal = parseInt(goalInput.value) || 2000;
-        settings.interval = parseInt(intervalSelect.value) || 60;
+        const parsedGoal = parseInt(goalInput.value, 10);
+        const parsedInterval = parseInt(intervalSelect.value, 10);
+        settings.goal = Number.isFinite(parsedGoal) && parsedGoal > 0 ? parsedGoal : 2000;
+        settings.interval = Number.isFinite(parsedInterval) && parsedInterval > 0 ? parsedInterval : 60;
         settings.quietHours = quietCheck.checked;
         
         setStorageItem(HYDRATION_SETTINGS_KEY, settings);
@@ -483,7 +488,7 @@ function triggerHydrationReminderToast(settings) {
   if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     new Notification("Water Hydration Alert 💧", {
       body: `Time to drink water! You're at ${todayVol} / ${settings.goal} ml today.`,
-      icon: '/favicon.svg'
+      icon: '/favicon.ico'
     });
   }
 

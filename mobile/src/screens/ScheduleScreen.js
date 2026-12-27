@@ -19,10 +19,10 @@ import {
 export default function ScheduleScreen() {
   const todayStr = new Date().toLocaleDateString('en-CA');
   const userId = auth.currentUser ? auth.currentUser.uid : 'guest';
-  const [tasks, setTasks] = useFirestoreData('tasks', []);
+  const [tasks, setTasks, tasksLoading] = useFirestoreData('tasks', []);
   const [pomodoroStats] = useFirestoreData('pomodoro_stats', { roundsToday: 0 });
   const [expenses] = useFirestoreData('expenses', []);
-  const [habits] = useFirestoreData('user_habits', []);
+  const [habits, , habitsLoading] = useFirestoreData('user_habits', []);
   const [gamification, setGamification] = useFirestoreData('gamification', { level: 1, xp: 0 });
   const [timetable] = useFirestoreData('timetable', { Monday: [], Tuesday: [], Wednesday: [], Thursday: [], Friday: [], Saturday: [], Sunday: [] });
   const [scheduleBlocks, setScheduleBlocks] = useFirestoreData('schedule_blocks', []);
@@ -66,23 +66,25 @@ export default function ScheduleScreen() {
     }
   }, [semesterDates]);
 
-  // Auto-sync daily habits to checkable planner tasks
+  // Auto-sync daily habits to checkable planner tasks (only after hydration completes)
   useEffect(() => {
+    if (tasksLoading || habitsLoading) return;
     if (tasks && habits) {
-      const todayStr = new Date().toLocaleDateString('en-CA');
+      const todayKey = new Date().toLocaleDateString('en-CA');
       let updated = false;
       const tasksCopy = [...tasks];
       
       habits.forEach(habit => {
+        if (!habit?.name) return;
         const exists = tasksCopy.some(
-          t => t.date === todayStr && (t.title || t.text || '').toLowerCase() === (habit.name || '').toLowerCase()
+          t => t.date === todayKey && (t.title || t.text || '').toLowerCase() === habit.name.toLowerCase()
         );
         if (!exists) {
           const habitTask = {
             id: 'task_h_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
             title: habit.name,
             desc: `Daily Habit: ${habit.name}`,
-            date: todayStr,
+            date: todayKey,
             startTime: '',
             endTime: '',
             category: 'health',
@@ -98,7 +100,7 @@ export default function ScheduleScreen() {
         setTasks(tasksCopy);
       }
     }
-  }, [tasks, habits]);
+  }, [tasks, habits, tasksLoading, habitsLoading]);
   
   // Form add states
   const [showAddEventModal, setShowAddEventModal] = useState(false);
@@ -183,10 +185,11 @@ export default function ScheduleScreen() {
     setTasks(tasks.filter(t => t.id !== taskId));
   };
 
-  // Get current week dates
+  // Get current week dates (Monday..Sunday, handling Sunday = 0 properly)
   const getWeekDates = () => {
     const curr = new Date();
-    const first = curr.getDate() - curr.getDay() + 1; // Monday
+    const day = curr.getDay();
+    const first = curr.getDate() + (day === 0 ? -6 : 1 - day);
     const dates = [];
     for (let i = 0; i < 7; i++) {
       const d = new Date(curr.getFullYear(), curr.getMonth(), first + i);
@@ -349,8 +352,11 @@ export default function ScheduleScreen() {
 
   const thisWeekExpenses = expenses.filter(e => {
     try {
-      const eDate = new Date(e.date);
-      const monday = weekDates[0];
+      const raw = String(e?.date || '');
+      const eDate = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T12:00:00`) : new Date(raw);
+      if (Number.isNaN(eDate.getTime())) return false;
+      const monday = new Date(weekDates[0]);
+      monday.setHours(0, 0, 0, 0);
       const sunday = new Date(weekDates[6]);
       sunday.setHours(23, 59, 59, 999);
       return eDate >= monday && eDate <= sunday;
@@ -358,11 +364,11 @@ export default function ScheduleScreen() {
       return false;
     }
   });
-  const totalSpentThisWeek = thisWeekExpenses.reduce((sum, e) => sum + e.amount, 0);
+  const totalSpentThisWeek = thisWeekExpenses.reduce((sum, e) => sum + (Number(e?.amount) || 0), 0);
 
   const totalHabitCompletionsThisWeek = habits.reduce((sum, h) => {
-    if (!h.logs) return sum;
-    const weekLogs = h.logs.filter(d => weekDatesStr.includes(d));
+    const hDates = (h.completionDates?.length ? h.completionDates : h.logs) || [];
+    const weekLogs = hDates.filter(d => weekDatesStr.includes(d));
     return sum + weekLogs.length;
   }, 0);
 
@@ -429,10 +435,12 @@ export default function ScheduleScreen() {
   const weekStartStr = weekDates[0].toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   const weekEndStr = weekDates[6].toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
-  // Calculate semester variables
+  // Calculate semester variables (parse YYYY-MM-DD at local noon)
   const today = new Date();
-  const semesterEnd = new Date(semesterDates.end);
-  const semDiffMs = semesterEnd - today;
+  const semesterEnd = semesterDates?.end
+    ? new Date(`${String(semesterDates.end).slice(0, 10)}T12:00:00`)
+    : new Date();
+  const semDiffMs = Number.isNaN(semesterEnd.getTime()) ? 0 : (semesterEnd - today);
   const semDiffDays = Math.ceil(semDiffMs / (1000 * 60 * 60 * 24));
   const weeksRemaining = Math.max(0, Math.ceil(semDiffDays / 7));
 
@@ -491,17 +499,21 @@ export default function ScheduleScreen() {
 
     // Start scan beam animation
     importBeamAnim.setValue(0);
-    Animated.loop(
+    const beamLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(importBeamAnim, { toValue: 150, duration: 1000, useNativeDriver: true }),
         Animated.timing(importBeamAnim, { toValue: 0, duration: 1000, useNativeDriver: true })
       ])
-    ).start();
+    );
+    beamLoop.start();
 
     const step2Timer = setTimeout(() => setImportStep(2), 800);
     const step3Timer = setTimeout(() => setImportStep(3), 1600);
 
     if (!base64Data) {
+      clearTimeout(step2Timer);
+      clearTimeout(step3Timer);
+      beamLoop.stop();
       setIsImporting(false);
       setImportStep(0);
       setScanError('read_failed');
@@ -565,6 +577,7 @@ export default function ScheduleScreen() {
 
       clearTimeout(step2Timer);
       clearTimeout(step3Timer);
+      beamLoop.stop();
       setImportStep(4);
 
       const extractedEvents = parsedData.events || (Array.isArray(parsedData) ? parsedData : []);
@@ -586,6 +599,7 @@ export default function ScheduleScreen() {
       console.error('Calendar OCR failed:', e.message);
       clearTimeout(step2Timer);
       clearTimeout(step3Timer);
+      beamLoop.stop();
       setIsImporting(false);
       if (e.message.includes('503') || e.message.includes('key not configured')) {
         setScanError('unavailable');
@@ -731,7 +745,7 @@ export default function ScheduleScreen() {
           {/* Date Selector Row */}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, backgroundColor: '#171B22', padding: 12, borderRadius: 12 }}>
             <TouchableOpacity onPress={() => {
-              const d = new Date(adaptivePlanDate);
+              const d = new Date(`${adaptivePlanDate}T12:00:00`);
               d.setDate(d.getDate() - 1);
               setAdaptivePlanDate(d.toLocaleDateString('en-CA'));
             }}>
@@ -739,10 +753,10 @@ export default function ScheduleScreen() {
             </TouchableOpacity>
             <View style={{ alignItems: 'center' }}>
               <Text style={{ color: '#fff', fontWeight: '700', fontSize: 15 }}>{adaptivePlanDate}</Text>
-              <Text style={{ color: '#888', fontSize: 11 }}>{new Date(adaptivePlanDate + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'long' })}</Text>
+              <Text style={{ color: '#888', fontSize: 11 }}>{new Date(`${adaptivePlanDate}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long' })}</Text>
             </View>
             <TouchableOpacity onPress={() => {
-              const d = new Date(adaptivePlanDate);
+              const d = new Date(`${adaptivePlanDate}T12:00:00`);
               d.setDate(d.getDate() + 1);
               setAdaptivePlanDate(d.toLocaleDateString('en-CA'));
             }}>
@@ -789,7 +803,7 @@ export default function ScheduleScreen() {
 
           {/* Schedule Blocks Timeline */}
           {(() => {
-            const dayBlocks = (scheduleBlocks || []).filter(b => b.date === adaptivePlanDate && !b.deleted).sort((a, b) => a.startTime.localeCompare(b.startTime));
+            const dayBlocks = (scheduleBlocks || []).filter(b => b.date === adaptivePlanDate && !b.deleted).sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
             if (dayBlocks.length === 0) {
               return (
                 <View style={{ padding: 32, alignItems: 'center', backgroundColor: '#171B22', borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', borderStyle: 'dashed' }}>
@@ -974,12 +988,21 @@ export default function ScheduleScreen() {
             {semesterEvents
               .filter(event => {
                 if (selectedTimelineWeek === 0) return true;
-                // Check if event date falls within week bounds
-                const dateVal = new Date(event.date);
+                // Check if event date falls within week bounds (local noon + full end day)
+                const raw = String(event.date || '').slice(0, 10);
+                const dateVal = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T12:00:00`) : new Date(event.date);
                 const bounds = weeksList[selectedTimelineWeek - 1];
-                return dateVal >= bounds.startDate && dateVal <= bounds.endDate;
+                const weekStart = new Date(bounds.startDate);
+                weekStart.setHours(0, 0, 0, 0);
+                const weekEnd = new Date(bounds.endDate);
+                weekEnd.setHours(23, 59, 59, 999);
+                return dateVal >= weekStart && dateVal <= weekEnd;
               })
-              .sort((a, b) => new Date(a.date) - new Date(b.date))
+              .sort((a, b) => {
+                const aStr = String(a.date || '').slice(0, 10);
+                const bStr = String(b.date || '').slice(0, 10);
+                return new Date(`${aStr}T12:00:00`) - new Date(`${bStr}T12:00:00`);
+              })
               .map(event => {
                 let badgeColor = '#5A6070';
                 if (event.type === 'exam') badgeColor = '#C47070';
@@ -987,6 +1010,9 @@ export default function ScheduleScreen() {
                 else if (event.type === 'viva') badgeColor = '#C2A878';
                 else if (event.type === 'holiday') badgeColor = '#7C9B7A';
                 else if (event.type === 'fest') badgeColor = '#8B5CF6';
+
+                const rawDate = String(event.date || '').slice(0, 10);
+                const displayDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? new Date(`${rawDate}T12:00:00`) : new Date(event.date);
 
                 return (
                   <View key={event.id} style={[styles.eventCard, { borderLeftColor: badgeColor }]}>
@@ -998,7 +1024,7 @@ export default function ScheduleScreen() {
                         </View>
                       </View>
                       <Text style={styles.eventDateText}>
-                        {new Date(event.date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
+                        {displayDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
                       </Text>
                     </View>
                     <TouchableOpacity onPress={() => handleDeleteSemesterEvent(event.id)}>
@@ -1386,7 +1412,12 @@ export default function ScheduleScreen() {
       </Modal>
 
       {/* Adaptive Proposal Review Modal */}
-      <Modal visible={showPlanProposalModal} transparent animationType="slide">
+      <Modal
+        visible={showPlanProposalModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowPlanProposalModal(false)}
+      >
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', padding: 20 }}>
           <View style={{ backgroundColor: '#171B22', borderRadius: 20, padding: 20, maxHeight: '85%', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>

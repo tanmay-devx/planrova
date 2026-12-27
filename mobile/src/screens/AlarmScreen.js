@@ -99,7 +99,7 @@ export default function AlarmScreen() {
   };
 
   // Firestore sync for Alarms Configuration
-  const [alarms, setAlarms] = useFirestoreData('daily_alarms', {
+  const [alarms, setAlarms, alarmsLoading] = useFirestoreData('daily_alarms', {
     wakeTime: '06:30',
     wakeEnabled: true,
     wakeMission: 'math', // math, shake, typing, walking, none
@@ -120,11 +120,11 @@ export default function AlarmScreen() {
 
   // Firestore sync for Sleep Logs
   const [sleepLogs, setSleepLogs] = useFirestoreData('sleep_logs', []);
-  const [gamification, setGamification] = useFirestoreData('gamification', { level: 1, xp: 0 });
+  const [gamification, setGamification, gamificationLoading] = useFirestoreData('gamification', { level: 1, xp: 0 });
   const [semesterEvents] = useFirestoreData('semester_events', []);
 
   // Multiple Custom Alarms List
-  const [alarmsList, setAlarmsList] = useFirestoreData('alarms_list', [
+  const [alarmsList, setAlarmsList, alarmsListLoading] = useFirestoreData('alarms_list', [
     {
       id: 'default-1',
       time: '07:00',
@@ -155,12 +155,18 @@ export default function AlarmScreen() {
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [showDiagLogs, setShowDiagLogs] = useState(false);
   const gamificationRef = useRef(gamification);
+  const gamificationLoadingRef = useRef(gamificationLoading);
   const userIdRef = useRef(userId);
   const completedMissionRef = useRef(false);
+  const snoozeTimeoutRef = useRef(null);
 
   useEffect(() => {
     gamificationRef.current = gamification;
   }, [gamification]);
+
+  useEffect(() => {
+    gamificationLoadingRef.current = gamificationLoading;
+  }, [gamificationLoading]);
 
   useEffect(() => {
     userIdRef.current = userId;
@@ -178,7 +184,7 @@ export default function AlarmScreen() {
             setKeepAliveEnabled(diag.keepAliveEnabled);
           }
         }
-        if (AlarmModule.consumePendingXpDelta) {
+        if (AlarmModule.consumePendingXpDelta && !gamificationLoadingRef.current) {
           const delta = await AlarmModule.consumePendingXpDelta();
           const currentUserId = userIdRef.current;
           const currentGamification = gamificationRef.current || { level: 1, xp: 0 };
@@ -567,13 +573,15 @@ export default function AlarmScreen() {
     }
   };
 
-  // Re-schedule notifications whenever alarm list or legacy wake alarm changes
+  // Re-schedule notifications whenever alarm list or legacy wake alarm changes (only after hydration)
   useEffect(() => {
+    if (alarmsLoading || alarmsListLoading) return;
     scheduleAlarmNotifications(alarmsList, alarms);
-  }, [alarmsList, alarms.wakeTime, alarms.wakeEnabled, alarms.wakeMission, alarms.wakeRingtone]);
+  }, [alarmsList, alarms.wakeTime, alarms.wakeEnabled, alarms.wakeMission, alarms.wakeRingtone, alarmsLoading, alarmsListLoading]);
 
-  // Re-schedule routine notifications whenever routine configs change
+  // Re-schedule routine notifications whenever routine configs change (only after hydration)
   useEffect(() => {
+    if (alarmsLoading) return;
     if (alarms) {
       scheduleRoutineNotifications(alarms);
     }
@@ -587,7 +595,8 @@ export default function AlarmScreen() {
     alarms.medicationName,
     alarms.medicationDose,
     alarms.windDownEnabled,
-    alarms.windDownTime
+    alarms.windDownTime,
+    alarmsLoading
   ]);
 
   // Modal & Form States for Custom Alarms
@@ -942,6 +951,7 @@ export default function AlarmScreen() {
       if (previewPlayerRef.current) {
         try {
           previewPlayerRef.current.pause();
+          previewPlayerRef.current.remove();
         } catch (e) {}
         previewPlayerRef.current = null;
       }
@@ -969,6 +979,7 @@ export default function AlarmScreen() {
         if (previewPlayerRef.current === player) {
           try {
             player.pause();
+            player.remove();
           } catch (e) {}
           previewPlayerRef.current = null;
         }
@@ -987,10 +998,27 @@ export default function AlarmScreen() {
     if (previewPlayerRef.current) {
       try {
         previewPlayerRef.current.pause();
+        previewPlayerRef.current.remove();
       } catch (e) {}
       previewPlayerRef.current = null;
     }
   };
+
+  // Cleanup audio players and snooze timer on unmount
+  useEffect(() => {
+    return () => {
+      if (snoozeTimeoutRef.current) clearTimeout(snoozeTimeoutRef.current);
+      stopRingtonePreview();
+      if (audioIntervalRef.current) clearInterval(audioIntervalRef.current);
+      if (soundRef.current) {
+        try {
+          soundRef.current.pause();
+          soundRef.current.remove();
+        } catch (e) {}
+        soundRef.current = null;
+      }
+    };
+  }, []);
 
   // Entrance animations
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -1038,7 +1066,7 @@ export default function AlarmScreen() {
       }
       
       // Water Alarms Check
-      if (alarms.waterEnabled && alarms.waterTimes.includes(currentHourMin) && !showRingingModal) {
+      if (alarms.waterEnabled && (alarms.waterTimes || []).includes(currentHourMin) && !showRingingModal) {
         lastTriggeredMinRef.current = currentHourMin;
         triggerAlarm('water');
       }
@@ -1128,6 +1156,7 @@ export default function AlarmScreen() {
     if (soundRef.current) {
       try {
         soundRef.current.pause();
+        soundRef.current.remove();
       } catch (e) {}
       soundRef.current = null;
     }
@@ -1135,19 +1164,22 @@ export default function AlarmScreen() {
 
   // Pulsing scale for Ringing overlay
   useEffect(() => {
+    let pulseLoop = null;
     if (showRingingModal) {
-      Animated.loop(
+      pulseLoop = Animated.loop(
         Animated.sequence([
           Animated.timing(ringScale, { toValue: 1.15, duration: 600, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
           Animated.timing(ringScale, { toValue: 1.0, duration: 600, easing: Easing.inOut(Easing.quad), useNativeDriver: true })
         ])
-      ).start();
+      );
+      pulseLoop.start();
       startAlarmSound();
     } else {
       ringScale.setValue(1);
       stopAlarmSound();
     }
     return () => {
+      if (pulseLoop) pulseLoop.stop();
       stopAlarmSound();
     };
   }, [showRingingModal, activeRingingAlarm]);
@@ -1191,6 +1223,7 @@ export default function AlarmScreen() {
               } else {
                 const diff = result.steps - initialStepCount;
                 if (diff > 0) {
+                  initialStepCount = result.steps;
                   for (let i = 0; i < diff; i++) {
                     handleStepWalkTrigger();
                   }
@@ -1263,7 +1296,10 @@ export default function AlarmScreen() {
     if (userAns === currentProb.answer) {
       Vibration.vibrate(50);
       if (currentMathIdx === mathProblems.length - 1) {
-        completeAlarmSuccess();
+        if (!completedMissionRef.current) {
+          completedMissionRef.current = true;
+          completeAlarmSuccess();
+        }
       } else {
         setCurrentMathIdx(currentMathIdx + 1);
         setMathAnswerInput('');
@@ -1357,8 +1393,10 @@ export default function AlarmScreen() {
       "Snoozing breaks focus habits. We'll ring again in 2 minutes. Get out of bed, grinder!"
     );
 
-    // Trigger ring again in 2 minutes (120 seconds)
-    setTimeout(() => {
+    // Trigger ring again in 2 minutes (120 seconds) — tracked so unmount/dismiss clears it
+    if (snoozeTimeoutRef.current) clearTimeout(snoozeTimeoutRef.current);
+    snoozeTimeoutRef.current = setTimeout(() => {
+      snoozeTimeoutRef.current = null;
       triggerAlarm('wake');
     }, 120000);
   };
@@ -1479,8 +1517,12 @@ export default function AlarmScreen() {
   // Sleep Logging Handler
   const handleLogSleep = () => {
     try {
-      const [bHour, bMin] = bedtimeInput.split(':').map(Number);
-      const [wHour, wMin] = waketimeInput.split(':').map(Number);
+      const timeRegex = /^([01]?\d|2[0-3]):[0-5]\d$/;
+      if (!timeRegex.test(bedtimeInput.trim()) || !timeRegex.test(waketimeInput.trim())) {
+        throw new Error('Invalid format');
+      }
+      const [bHour, bMin] = bedtimeInput.trim().split(':').map(Number);
+      const [wHour, wMin] = waketimeInput.trim().split(':').map(Number);
       
       let bDate = new Date();
       bDate.setHours(bHour, bMin, 0);
@@ -3088,16 +3130,6 @@ const styles = StyleSheet.create({
     color: '#8B92A0',
     maxWidth: 150,
   },
-  heroCard: {
-    backgroundColor: '#171B22',
-    borderLeftWidth: 4,
-    borderLeftColor: '#C2A878',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.03)',
-  },
   heroHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -3115,11 +3147,6 @@ const styles = StyleSheet.create({
     fontSize: 9,
     color: '#0F1115',
     letterSpacing: 0.5,
-  },
-  heroCountdown: {
-    fontFamily: 'PlusJakartaSans_700Bold',
-    fontSize: 12,
-    color: '#3B82F6',
   },
   heroBodyRow: {
     flexDirection: 'row',

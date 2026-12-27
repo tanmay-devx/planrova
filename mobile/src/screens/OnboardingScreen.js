@@ -94,10 +94,6 @@ export default function OnboardingScreen({ user, onComplete }) {
         onboarded: true
       };
 
-      // Cache locally FIRST so returning launches go straight to Home even offline
-      await AsyncStorage.setItem(`planrova_${userId}_user_profile`, JSON.stringify(profilePayload)).catch(() => {});
-      await AsyncStorage.setItem(`planrova_${userId}_onboarded`, 'true').catch(() => {});
-
       // 1. Profile
       await setDoc(doc(db, 'users', userId, 'appData', 'user_profile'), {
         id: 'user_profile',
@@ -169,6 +165,10 @@ export default function OnboardingScreen({ user, onComplete }) {
         updated_at: Date.now(),
         deleted: false
       }, { merge: true });
+
+      // Cache locally ONLY after Firestore writes succeed so failed setup isn't skipped
+      await AsyncStorage.setItem(`planrova_${userId}_user_profile`, JSON.stringify(profilePayload)).catch(() => {});
+      await AsyncStorage.setItem(`planrova_${userId}_onboarded`, 'true').catch(() => {});
 
       showToast(`Welcome to Planrova, ${obName.trim()}!`, 'success');
       if (onComplete) onComplete();

@@ -28,6 +28,22 @@ export function computeGreeting(hour, userName = 'Builder') {
   return `Working late, ${safeName}`;
 }
 
+function toLocalDateKey(d = new Date()) {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function isHabitDoneOnDate(habit, habitLogs = {}, dateStr) {
+  if (!habit) return false;
+  if (Array.isArray(habit.completionDates) && habit.completionDates.includes(dateStr)) return true;
+  if (Array.isArray(habit.logs) && habit.logs.includes(dateStr)) return true;
+  if (Array.isArray(habitLogs[habit.id]) && habitLogs[habit.id].includes(dateStr)) return true;
+  if (Array.isArray(habitLogs[dateStr]) && habitLogs[dateStr].includes(habit.id)) return true;
+  return false;
+}
+
 /**
  * Computes consolidated daily metrics across productivity, habits, water, and focus.
  */
@@ -39,7 +55,7 @@ export function computeTodayStats({
   pomodoroStats = {},
   todayStr
 }) {
-  const safeToday = todayStr || new Date().toISOString().split('T')[0];
+  const safeToday = todayStr || toLocalDateKey();
 
   // 1. Tasks
   const todayTasks = tasks.filter(t => !t.deleted && (t.date === safeToday || (!t.date && !t.completed)));
@@ -47,10 +63,9 @@ export function computeTodayStats({
   const tasksRemaining = todayTasks.filter(t => !t.completed).length;
   const highPriorityRemaining = todayTasks.filter(t => !t.completed && (t.priority === 'high' || t.priority === 'p1' || t.priority === 'critical')).length;
 
-  // 2. Habits
-  const todayCompletedHabitIds = new Set(habitLogs[safeToday] || []);
+  // 2. Habits (supports canonical completionDates, logs[], { [habitId]: [dates] }, and legacy { [date]: [habitId] })
   const activeHabits = habits.filter(h => !h.archived && !h.deleted);
-  const habitsDone = activeHabits.filter(h => todayCompletedHabitIds.has(h.id)).length;
+  const habitsDone = activeHabits.filter(h => isHabitDoneOnDate(h, habitLogs, safeToday)).length;
   const habitsTotal = activeHabits.length;
 
   // 3. Hydration
@@ -92,8 +107,7 @@ export function computePriorityActions({
   todayStr,
   limit = 5
 }) {
-  const safeToday = todayStr || new Date().toISOString().split('T')[0];
-  const todayLogIds = new Set(habitLogs[safeToday] || []);
+  const safeToday = todayStr || toLocalDateKey();
   const candidates = [];
 
   // 1. Academic Assessments (highest weight if due today or within 48h)
@@ -146,7 +160,7 @@ export function computePriorityActions({
   // 3. Incomplete habits
   habits.forEach(habit => {
     if (habit.archived || habit.deleted) return;
-    if (todayLogIds.has(habit.id)) return; // already done
+    if (isHabitDoneOnDate(habit, habitLogs, safeToday)) return; // already done
 
     candidates.push({
       id: habit.id,
@@ -178,8 +192,7 @@ export function computeNextBestAction({
   hour = new Date().getHours(),
   todayStr
 }) {
-  const safeToday = todayStr || new Date().toISOString().split('T')[0];
-  const todayLogIds = new Set(habitLogs[safeToday] || []);
+  const safeToday = todayStr || toLocalDateKey();
 
   // 1. Critical academic assessment check
   const urgentAssessment = assessments.find(a =>
@@ -233,7 +246,7 @@ export function computeNextBestAction({
   }
 
   // 4. Evening wind-down habit
-  const pendingHabit = habits.find(h => !h.archived && !h.deleted && !todayLogIds.has(h.id));
+  const pendingHabit = habits.find(h => !h.archived && !h.deleted && !isHabitDoneOnDate(h, habitLogs, safeToday));
   if (hour >= 17 && pendingHabit) {
     return {
       title: `Complete: ${pendingHabit.name}`,
@@ -282,13 +295,13 @@ export function computeWeeklyOutlook({ tasks = [], baseDate = new Date() }) {
   const monday = new Date(current);
   monday.setDate(diffToMonday);
 
-  const todayIso = new Date(baseDate).toISOString().split('T')[0];
+  const todayIso = toLocalDateKey(new Date(baseDate));
   const days = [];
 
   for (let i = 0; i < 7; i++) {
     const d = new Date(monday);
     d.setDate(monday.getDate() + i);
-    const dateStr = d.toISOString().split('T')[0];
+    const dateStr = toLocalDateKey(d);
     const isToday = dateStr === todayIso;
 
     const dayTasks = tasks.filter(t => !t.deleted && t.date === dateStr);

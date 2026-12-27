@@ -45,26 +45,8 @@ export function validateExpense(expense) {
   };
 }
 
-/**
- * Converts a major unit amount (e.g. ₹150.50) to integer minor units (e.g. 15050 paise).
- */
-export function toMinorUnits(amount) {
-  if (typeof amount === 'number' && Number.isInteger(amount) && amount > 1000) {
-    // If already large integer, assume minor units
-    return amount;
-  }
-  const parsed = typeof amount === 'string' ? parseFloat(amount) : amount;
-  if (isNaN(parsed) || parsed < 0) return 0;
-  return Math.round(parsed * 100);
-}
-
-/**
- * Converts integer minor units (15050 paise) to major units (150.50).
- */
-export function toMajorUnits(amountMinor) {
-  if (typeof amountMinor !== 'number' || isNaN(amountMinor)) return 0;
-  return amountMinor / 100;
-}
+import { toMinorUnits, toMajorUnits } from '../finance/finance.utils.js';
+export { toMinorUnits, toMajorUnits };
 
 /**
  * Normalizes any expense (legacy or new) into the Canonical Expense schema.

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,6 +21,17 @@ export default function WellbeingScreen() {
     }
   ]);
   const [checkIn, setCheckIn] = useFirestoreData('wellbeing_check_in_today', { energyLevel: 3, note: '' });
+  const [noteDraft, setNoteDraft] = useState(checkIn?.note || '');
+
+  useEffect(() => {
+    setNoteDraft(checkIn?.note || '');
+  }, [checkIn?.note]);
+
+  const commitNoteDraft = () => {
+    if (noteDraft !== (checkIn?.note || '')) {
+      setCheckIn({ ...checkIn, note: noteDraft });
+    }
+  };
 
   const todayStr = new Date().toLocaleDateString('en-CA');
 
@@ -39,7 +50,8 @@ export default function WellbeingScreen() {
           completionDates: newDates,
           logs: newDates,
           currentStreak: newStreak,
-          streak: newStreak
+          streak: newStreak,
+          fire: newStreak
         };
       }
       return h;
@@ -134,8 +146,10 @@ export default function WellbeingScreen() {
             style={styles.input}
             placeholder="A quick note about how you feel..."
             placeholderTextColor={COLORS.textMuted}
-            value={checkIn.note || ''}
-            onChangeText={(txt) => setCheckIn({ ...checkIn, note: txt })}
+            value={noteDraft}
+            onChangeText={setNoteDraft}
+            onBlur={commitNoteDraft}
+            onSubmitEditing={commitNoteDraft}
           />
         </View>
 

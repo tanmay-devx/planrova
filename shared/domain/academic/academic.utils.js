@@ -224,10 +224,10 @@ export function mapScoreToGradePoints(scorePercent, scale = DEFAULT_GRADING_SCAL
     : (scale && scale.grades ? scale : DEFAULT_GRADING_SCALES[GRADING_SCALE_TYPES.LETTER_4_0]);
 
   const clamped = Math.max(0, Math.min(100, scorePercent));
-  const grades = effectiveScale.grades || [];
+  const grades = [...(effectiveScale.grades || [])].sort((a, b) => b.minPercent - a.minPercent);
 
   for (const g of grades) {
-    if (clamped >= g.minPercent && clamped <= g.maxPercent) {
+    if (clamped >= g.minPercent) {
       return { letter: g.letter, points: g.points };
     }
   }
@@ -329,7 +329,7 @@ export function simulateRequiredSGPA({
   const maxPossiblePoints = currentTotalPoints + (maxGradePoint * upcomingCredits);
   const maxPossibleCGPA = Number((maxPossiblePoints / totalCredits).toFixed(2));
 
-  const feasible = rawRequiredSGPA <= maxGradePoint && rawRequiredSGPA >= 0;
+  const feasible = rawRequiredSGPA <= maxGradePoint;
 
   let reason = '';
   if (rawRequiredSGPA > maxGradePoint) {

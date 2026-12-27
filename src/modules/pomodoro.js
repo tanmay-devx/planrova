@@ -328,12 +328,13 @@ export function setFocusTask(taskId, taskTitle) {
 }
 
 function showBrowserNotification(title, body) {
+  if (typeof Notification === 'undefined') return;
   if (Notification.permission === 'granted') {
-    new Notification(title, { body, icon: '/favicon.svg' });
+    new Notification(title, { body, icon: '/favicon.ico' });
   } else if (Notification.permission !== 'denied') {
     Notification.requestPermission().then(permission => {
       if (permission === 'granted') {
-        new Notification(title, { body, icon: '/favicon.svg' });
+        new Notification(title, { body, icon: '/favicon.ico' });
       }
     });
   }

@@ -109,12 +109,14 @@ function openAddTaskForDate(dateStr) {
 }
 
 function setupCalendarEvents() {
-  document.getElementById('cal-prev-month-btn').addEventListener('click', () => {
+  document.getElementById('cal-prev-month-btn')?.addEventListener('click', () => {
+    currentMonth.setDate(1);
     currentMonth.setMonth(currentMonth.getMonth() - 1);
     renderMonthlyCalendar();
   });
   
-  document.getElementById('cal-next-month-btn').addEventListener('click', () => {
+  document.getElementById('cal-next-month-btn')?.addEventListener('click', () => {
+    currentMonth.setDate(1);
     currentMonth.setMonth(currentMonth.getMonth() + 1);
     renderMonthlyCalendar();
   });

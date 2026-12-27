@@ -18,45 +18,66 @@ export const getPendingSyncKey = (userId) => `planrova_pending_sync_${userId}`;
  * @param {object} firestoreFns
  * @returns {Promise<number>} Number of flushed mutations
  */
+// Per-user in-flight flush lock prevents concurrent reads/removes from dropping offline mutations
+const activeQueueFlushes = new Map();
+
 export async function flushPendingSyncQueue(userId, firestoreDb = db, storage = AsyncStorage, firestoreFns = { doc, setDoc }) {
   if (!userId) return 0;
-  const queueKey = getPendingSyncKey(userId);
-  try {
-    const rawQueue = await storage.getItem(queueKey);
-    if (!rawQueue) return 0;
-    const queue = JSON.parse(rawQueue);
-    if (!Array.isArray(queue) || queue.length === 0) return 0;
-
-    let flushedCount = 0;
-    const remainingQueue = [];
-
-    for (const item of queue) {
-      try {
-        const docRef = firestoreFns.doc(firestoreDb, 'users', userId, 'appData', item.storageKey);
-        await firestoreFns.setDoc(docRef, {
-          id: item.storageKey,
-          value: typeof item.value === 'string' ? item.value : JSON.stringify(item.value),
-          updated_at: item.timestamp || Date.now(),
-          deleted: item.deleted || false
-        }, { merge: true });
-        flushedCount++;
-      } catch (err) {
-        // If network is still unavailable, keep remaining in queue
-        remainingQueue.push(item);
-      }
-    }
-
-    if (remainingQueue.length > 0) {
-      await storage.setItem(queueKey, JSON.stringify(remainingQueue));
-    } else {
-      await storage.removeItem(queueKey);
-    }
-
-    return flushedCount;
-  } catch (err) {
-    console.error(`[Sync] Failed to flush offline queue for user ${userId}:`, err);
-    return 0;
+  if (activeQueueFlushes.has(userId)) {
+    return activeQueueFlushes.get(userId);
   }
+
+  const run = (async () => {
+    const queueKey = getPendingSyncKey(userId);
+    try {
+      const rawQueue = await storage.getItem(queueKey);
+      if (!rawQueue) return 0;
+      const queue = JSON.parse(rawQueue);
+      if (!Array.isArray(queue) || queue.length === 0) return 0;
+
+      let flushedCount = 0;
+      const flushedIds = new Set();
+
+      for (const item of queue) {
+        try {
+          const docRef = firestoreFns.doc(firestoreDb, 'users', userId, 'appData', item.storageKey);
+          await firestoreFns.setDoc(docRef, {
+            id: item.storageKey,
+            value: typeof item.value === 'string' ? item.value : JSON.stringify(item.value),
+            updated_at: item.timestamp || Date.now(),
+            deleted: item.deleted || false
+          }, { merge: true });
+          flushedIds.add(`${item.storageKey}@${item.timestamp}`);
+          flushedCount++;
+        } catch (err) {
+          // If network is still unavailable, keep item in queue
+        }
+      }
+
+      // Re-read latest queue before pruning so newly appended offline edits are never wiped
+      const latestRaw = await storage.getItem(queueKey);
+      const latestQueue = latestRaw ? JSON.parse(latestRaw) : [];
+      const remainingQueue = Array.isArray(latestQueue)
+        ? latestQueue.filter(item => !flushedIds.has(`${item.storageKey}@${item.timestamp}`))
+        : [];
+
+      if (remainingQueue.length > 0) {
+        await storage.setItem(queueKey, JSON.stringify(remainingQueue));
+      } else {
+        await storage.removeItem(queueKey);
+      }
+
+      return flushedCount;
+    } catch (err) {
+      console.error(`[Sync] Failed to flush offline queue for user ${userId}:`, err);
+      return 0;
+    } finally {
+      activeQueueFlushes.delete(userId);
+    }
+  })();
+
+  activeQueueFlushes.set(userId, run);
+  return run;
 }
 
 /**
@@ -89,6 +110,7 @@ export function useFirestoreData(storageKey, defaultValue = []) {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     let unsubscribeSnapshot = null;
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
@@ -100,7 +122,7 @@ export function useFirestoreData(storageKey, defaultValue = []) {
       activeUserRef.current = user ? user.uid : null;
 
       if (!user) {
-        if (isMountedRef.current) {
+        if (isMountedRef.current && !cancelled) {
           setData(defaultValue);
           setLoading(false);
           setSyncStatus('synced');
@@ -114,6 +136,7 @@ export function useFirestoreData(storageKey, defaultValue = []) {
       // 1. Immediate offline-first cache read (zero-latency durability)
       try {
         const cachedRaw = await AsyncStorage.getItem(cacheKey);
+        if (cancelled) return;
         if (cachedRaw !== null && activeUserRef.current === userId && isMountedRef.current) {
           try {
             const parsedCache = JSON.parse(cachedRaw);
@@ -127,6 +150,8 @@ export function useFirestoreData(storageKey, defaultValue = []) {
         console.warn(`[Sync] AsyncStorage read error for ${storageKey}:`, e);
       }
 
+      if (cancelled) return;
+
       // Flush any pending mutations in the background
       flushPendingSyncQueue(userId).catch(() => {});
 
@@ -134,19 +159,20 @@ export function useFirestoreData(storageKey, defaultValue = []) {
       const docRef = doc(db, 'users', userId, 'appData', storageKey);
 
       unsubscribeSnapshot = onSnapshot(docRef, async (docSnap) => {
-        if (!isMountedRef.current || activeUserRef.current !== userId) return;
+        if (cancelled || !isMountedRef.current || activeUserRef.current !== userId) return;
 
         if (docSnap.exists()) {
           const cloudData = docSnap.data();
-          if (cloudData.value && !cloudData.deleted) {
+          if (cloudData.value !== undefined && cloudData.value !== null && !cloudData.deleted) {
             try {
               const parsed = typeof cloudData.value === 'string'
                 ? JSON.parse(cloudData.value)
                 : cloudData.value;
-              setData(parsed || defaultValue);
+              const resolved = parsed ?? defaultValue;
+              setData(resolved);
 
               // Update local cache with cloud snapshot
-              await AsyncStorage.setItem(cacheKey, JSON.stringify(parsed || defaultValue)).catch(() => {});
+              await AsyncStorage.setItem(cacheKey, JSON.stringify(resolved)).catch(() => {});
             } catch (e) {
               console.error(`[Sync] Failed to parse ${storageKey}:`, e);
             }
@@ -154,9 +180,6 @@ export function useFirestoreData(storageKey, defaultValue = []) {
             setData(defaultValue);
             await AsyncStorage.setItem(cacheKey, JSON.stringify(defaultValue)).catch(() => {});
           }
-        } else {
-          // Document does not exist in Firestore yet
-          // Keep cached data if available, otherwise defaultValue
         }
 
         setLoading(false);
@@ -167,7 +190,7 @@ export function useFirestoreData(storageKey, defaultValue = []) {
         } else {
           console.error(`[Sync] Snapshot error for ${storageKey}:`, err);
         }
-        if (isMountedRef.current) {
+        if (isMountedRef.current && !cancelled) {
           setLoading(false);
           setSyncStatus('offline');
         }
@@ -175,6 +198,7 @@ export function useFirestoreData(storageKey, defaultValue = []) {
     });
 
     return () => {
+      cancelled = true;
       if (unsubscribeSnapshot) unsubscribeSnapshot();
       if (unsubscribeAuth) unsubscribeAuth();
     };

@@ -55,7 +55,7 @@ export function generateReviewQueue({
 export function processFlashcardReview({
   flashcard,
   rating = FLASHCARD_RATINGS.GOOD,
-  reviewTimestamp = Date.now(),
+  reviewTimestamp = undefined,
   todayStr = null,
   customIntervals = LEITNER_BOX_INTERVALS
 } = {}) {

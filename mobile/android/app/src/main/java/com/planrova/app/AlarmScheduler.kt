@@ -336,12 +336,43 @@ object AlarmScheduler {
         }
     }
 
+    fun cancelAllKnownAlarms(context: Context) {
+        try {
+            cancelAlarm(context, "legacy-wake")
+            val alarmsJsonString = AlarmPrefs.getAlarmsJson(context)
+            val ids = mutableSetOf<String>()
+            if (alarmsJsonString.trim().startsWith("{")) {
+                val rootObj = JSONObject(alarmsJsonString)
+                val customArray = rootObj.optJSONArray("alarmsList")
+                if (customArray != null) {
+                    for (i in 0 until customArray.length()) {
+                        val id = customArray.getJSONObject(i).optString("id", "")
+                        if (id.isNotEmpty()) ids.add(id)
+                    }
+                }
+            } else {
+                val alarmsArray = JSONArray(alarmsJsonString)
+                for (i in 0 until alarmsArray.length()) {
+                    val id = alarmsArray.getJSONObject(i).optString("id", "")
+                    if (id.isNotEmpty()) ids.add(id)
+                }
+            }
+            for (id in ids) {
+                cancelAlarm(context, id)
+            }
+        } catch (e: Exception) {
+            Log.w("AlarmScheduler", "Failed cancelling previously known alarms", e)
+        }
+    }
+
     fun rescheduleAllAlarms(context: Context): String {
         val alarmsJsonString = AlarmPrefs.getAlarmsJson(context)
         var scheduledCount = 0
         var earliestTime = Long.MAX_VALUE
         var earliestId = ""
         try {
+            // Always cancel legacy-wake even when wakeEnabled is toggled off
+            cancelAlarm(context, "legacy-wake")
             val alarmsList = mutableListOf<JSONObject>()
             if (alarmsJsonString.trim().startsWith("{")) {
                 val rootObj = JSONObject(alarmsJsonString)

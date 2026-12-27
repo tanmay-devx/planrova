@@ -213,6 +213,14 @@ export default function CalculatorScreen() {
       Alert.alert('Error', 'Please fill in all inputs with valid numbers.');
       return;
     }
+    if (intMax <= 0) {
+      Alert.alert('Error', 'Maximum internal marks must be greater than 0.');
+      return;
+    }
+    if (internal < 0) {
+      Alert.alert('Error', 'Internal marks cannot be negative.');
+      return;
+    }
     if (internal > intMax) {
       Alert.alert('Error', 'Internal marks cannot exceed maximum internal score.');
       return;

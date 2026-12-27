@@ -49,10 +49,10 @@ export default function BudgetScreen() {
   const [isLoggerExpanded, setIsLoggerExpanded] = useState(false);
 
   useEffect(() => {
-    setEditLimit(settings.monthlyLimit.toString());
-    setEditGoalName(settings.savingsGoalName);
-    setEditGoalTarget(settings.savingsGoalTarget.toString());
-    setEditGoalCurrent(settings.savingsGoalCurrent.toString());
+    setEditLimit((settings?.monthlyLimit ?? 5000).toString());
+    setEditGoalName(settings?.savingsGoalName || 'Study Materials');
+    setEditGoalTarget((settings?.savingsGoalTarget ?? 1500).toString());
+    setEditGoalCurrent((settings?.savingsGoalCurrent ?? 0).toString());
   }, [settings]);
 
   useEffect(() => {
@@ -132,17 +132,6 @@ export default function BudgetScreen() {
     showToast('Budget settings saved', 'success');
   };
 
-  // Category totals
-  const categoryTotals = { Food: 0, Transport: 0, Books: 0, Fun: 0, Misc: 0 };
-  expenses.forEach(exp => {
-    const cat = exp.category || 'Misc';
-    if (categoryTotals[cat] !== undefined) {
-      categoryTotals[cat] += exp.amount;
-    } else {
-      categoryTotals['Misc'] += exp.amount;
-    }
-  });
-
   const now = new Date();
   const currentMonth = now.getMonth();
   const currentYear = now.getFullYear();
@@ -150,11 +139,27 @@ export default function BudgetScreen() {
     const dt = new Date(item.timestamp || item.date || item.createdAt || Date.now());
     return !Number.isNaN(dt.getTime()) && dt.getMonth() === currentMonth && dt.getFullYear() === currentYear;
   });
+
+  // Category totals (current month only, safe numeric coercion)
+  const categoryTotals = { Food: 0, Transport: 0, Books: 0, Fun: 0, Misc: 0 };
+  currentMonthExpenses.forEach(exp => {
+    const cat = exp.category || 'Misc';
+    const amt = Number(exp.amount) || 0;
+    if (categoryTotals[cat] !== undefined) {
+      categoryTotals[cat] += amt;
+    } else {
+      categoryTotals['Misc'] += amt;
+    }
+  });
+
+  const safeMonthlyLimit = Number(settings?.monthlyLimit) > 0 ? Number(settings.monthlyLimit) : 5000;
+  const safeSavingsTarget = Number(settings?.savingsGoalTarget) > 0 ? Number(settings.savingsGoalTarget) : 1500;
+  const safeSavingsCurrent = Math.max(0, Number(settings?.savingsGoalCurrent) || 0);
   const totalSpent = currentMonthExpenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
   const currentMonthLabel = now.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-  const budgetPct = Math.min((totalSpent / settings.monthlyLimit) * 100, 100);
-  const savingsPct = Math.min((settings.savingsGoalCurrent / settings.savingsGoalTarget) * 100, 100);
-  const remainingBudget = Math.max(0, settings.monthlyLimit - totalSpent);
+  const budgetPct = Math.min((totalSpent / safeMonthlyLimit) * 100, 100);
+  const savingsPct = Math.min((safeSavingsCurrent / safeSavingsTarget) * 100, 100);
+  const remainingBudget = Math.max(0, safeMonthlyLimit - totalSpent);
 
   // Animated values
   const animatedBudget = useRef(new Animated.Value(0)).current;
@@ -208,9 +213,14 @@ export default function BudgetScreen() {
   // Split calculations
   const calculateSplitShare = () => {
     const total = parseFloat(splitAmount);
-    const people = parseInt(splitPeopleCount);
-    if (!total || isNaN(total) || !people || isNaN(people) || people <= 1) {
+    const people = parseInt(splitPeopleCount, 10);
+    const trimmedUpi = upiId.trim();
+    if (!total || isNaN(total) || total <= 0 || !people || isNaN(people) || people <= 1) {
       Alert.alert("Invalid Input", "Please enter valid amount and number of people (> 1).");
+      return;
+    }
+    if (!trimmedUpi || !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(trimmedUpi)) {
+      Alert.alert("Invalid UPI ID", "Please enter a valid UPI ID (e.g. name@upi).");
       return;
     }
     const share = Math.round((total / people) * 100) / 100;
@@ -218,7 +228,7 @@ export default function BudgetScreen() {
       total,
       people,
       share,
-      upiUrl: `upi://pay?pa=${upiId}&pn=StudentSplit&am=${share}&cu=INR&tn=${encodeURIComponent(splitDesc || 'Split Bill')}`
+      upiUrl: `upi://pay?pa=${encodeURIComponent(trimmedUpi)}&pn=StudentSplit&am=${share}&cu=INR&tn=${encodeURIComponent(splitDesc || 'Split Bill')}`
     });
   };
 
@@ -298,7 +308,7 @@ export default function BudgetScreen() {
           <View style={styles.spentCard}>
             <View style={styles.cardHeaderRow}>
               <Text style={styles.cardHeaderLabel}>Pocket money spent.</Text>
-              <Text style={styles.cardHeaderVal}>₹{totalSpent} <Text style={styles.cardHeaderValMax}>/ ₹{settings.monthlyLimit}</Text></Text>
+              <Text style={styles.cardHeaderVal}>₹{totalSpent} <Text style={styles.cardHeaderValMax}>/ ₹{safeMonthlyLimit}</Text></Text>
             </View>
             <View style={styles.progressBarBg}>
               <Animated.View style={[styles.progressBarFill, { width: budgetWidth, backgroundColor: budgetPct >= 90 ? '#C47070' : '#4B6BFB' }]} />
@@ -320,7 +330,7 @@ export default function BudgetScreen() {
                 </View>
                 <Text style={styles.goalTitleText}>Goal: {settings.savingsGoalName}</Text>
               </View>
-              <Text style={styles.goalValText}>₹{settings.savingsGoalCurrent} <Text style={styles.goalValTextMax}>/ ₹{settings.savingsGoalTarget}</Text></Text>
+              <Text style={styles.goalValText}>₹{safeSavingsCurrent} <Text style={styles.goalValTextMax}>/ ₹{safeSavingsTarget}</Text></Text>
             </View>
             <View style={[styles.progressBarBg, { marginTop: 12 }]}>
               <Animated.View style={[styles.progressBarFill, { width: savingsWidth, backgroundColor: '#7C9B7A' }]} />

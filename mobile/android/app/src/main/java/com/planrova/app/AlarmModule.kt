@@ -36,6 +36,9 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
     @ReactMethod
     fun saveAlarms(alarmsJson: String, promise: Promise) {
         try {
+            // Cancel all previously scheduled alarm IDs BEFORE overwriting planrova_alarms.json
+            // so deleted alarms or disabled Hero Wake Up alarms never stay armed in AlarmManager.
+            AlarmScheduler.cancelAllKnownAlarms(reactContext)
             AlarmPrefs.saveAlarmsJson(reactContext, alarmsJson)
             val summary = AlarmScheduler.rescheduleAllAlarms(reactContext)
             AlarmKeepAliveService.sync(reactContext)
@@ -141,10 +144,14 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun snoozeAlarm(alarmId: String, snoozeMinutes: Int, promise: Promise) {
-        val snoozeTriggerTime = System.currentTimeMillis() + (snoozeMinutes * 60 * 1000L)
+        val safeMins = snoozeMinutes.coerceAtLeast(1)
+        val snoozeTriggerTime = System.currentTimeMillis() + (safeMins * 60 * 1000L)
         AlarmScheduler.scheduleAlarm(reactContext, alarmId, snoozeTriggerTime)
+        AlarmPrefs.setNextScheduledAlarm(reactContext, alarmId, snoozeTriggerTime)
+        AlarmPrefs.addPendingXpDelta(reactContext, -5)
         AlarmPrefs.clearActiveAlarm(reactContext)
         reactContext.stopService(Intent(reactContext, AlarmService::class.java))
+        AlarmKeepAliveService.sync(reactContext)
         promise.resolve(true)
     }
 

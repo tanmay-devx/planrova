@@ -1,9 +1,14 @@
 import { getStorageItem, setStorageItem } from '../utils/storage.js';
 import { formatDate, parseLocalDate } from '../utils/date.js';
 import { toMinorUnits, fromMinorUnits, validateExpense } from '../db/validation.js';
+import { escapeHtml } from '../utils/escapeHtml.js';
 
 const BUDGET_SETTINGS_KEY = 'budget_settings';
 const EXPENSES_KEY = 'expenses';
+
+let budgetEventsInitialized = false;
+let currentBudgetSettings = null;
+let currentBudgetExpenses = [];
 
 const defaultSettings = {
   monthlyLimit: 10000,
@@ -15,9 +20,11 @@ const defaultSettings = {
 export function initBudgetTracker() {
   const settings = getStorageItem(BUDGET_SETTINGS_KEY, defaultSettings);
   const expenses = getStorageItem(EXPENSES_KEY, []);
+  currentBudgetSettings = settings;
+  currentBudgetExpenses = expenses;
   
   updateBudgetUI(settings, expenses);
-  setupBudgetEvents(settings, expenses);
+  setupBudgetEvents();
 }
 
 function updateBudgetUI(settings, expenses) {
@@ -44,9 +51,10 @@ function updateBudgetUI(settings, expenses) {
   }
   
   // Progress Bar Fill
+  const safeMonthlyLimit = Number(settings.monthlyLimit) > 0 ? Number(settings.monthlyLimit) : 10000;
   const fillBar = document.getElementById('budget-progress-fill');
   if (fillBar) {
-    let pct = (totalSpent / settings.monthlyLimit) * 100;
+    let pct = (totalSpent / safeMonthlyLimit) * 100;
     if (pct > 100) pct = 100;
     fillBar.style.width = `${pct}%`;
     
@@ -72,9 +80,10 @@ function updateBudgetUI(settings, expenses) {
     savingsRatio.textContent = `₹${settings.savingsGoalCurrent} / ₹${settings.savingsGoalTarget}`;
   }
   
+  const safeSavingsTarget = Number(settings.savingsGoalTarget) > 0 ? Number(settings.savingsGoalTarget) : 1;
   const savingsFill = document.getElementById('savings-progress-fill');
   if (savingsFill) {
-    let savingsPct = (settings.savingsGoalCurrent / settings.savingsGoalTarget) * 100;
+    let savingsPct = ((Number(settings.savingsGoalCurrent) || 0) / safeSavingsTarget) * 100;
     if (savingsPct > 100) savingsPct = 100;
     savingsFill.style.width = `${savingsPct}%`;
   }
@@ -162,10 +171,10 @@ function renderLogsList(expenses, settings) {
     row.className = 'habit-row'; // Reuse habit row style
     row.innerHTML = `
       <div style="display:flex; flex-direction:column; gap:2px;">
-        <span style="font-weight:600; font-size:13px;">${exp.category}: ₹${exp.amount}</span>
-        <span class="helper-text">${exp.notes ? exp.notes + ' • ' : ''}${exp.date}</span>
+        <span style="font-weight:600; font-size:13px;">${escapeHtml(exp.category)}: ₹${Number(exp.amount) || 0}</span>
+        <span class="helper-text">${exp.notes ? escapeHtml(exp.notes) + ' • ' : ''}${escapeHtml(exp.date)}</span>
       </div>
-      <button class="icon-btn delete-expense" data-id="${exp.id}" title="Delete Log">🗑️</button>
+      <button class="icon-btn delete-expense" data-id="${escapeHtml(exp.id)}" title="Delete Log">🗑️</button>
     `;
     container.appendChild(row);
   });
@@ -181,7 +190,10 @@ function renderLogsList(expenses, settings) {
   });
 }
 
-function setupBudgetEvents(settings, expenses) {
+function setupBudgetEvents() {
+  if (budgetEventsInitialized) return;
+  budgetEventsInitialized = true;
+
   const addBtn = document.getElementById('budget-add-expense-btn');
   const overlay = document.getElementById('expense-modal-overlay');
   const closeBtn = document.getElementById('expense-close-btn');
@@ -213,7 +225,8 @@ function setupBudgetEvents(settings, expenses) {
   if (saveBtn && overlay) {
     saveBtn.addEventListener('click', () => {
       const amount = document.getElementById('expense-amount').value.trim();
-      if (!amount || parseFloat(amount) <= 0) {
+      const parsedAmount = parseFloat(amount);
+      if (!amount || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
         alert("Please enter a valid expense amount.");
         return;
       }
@@ -224,14 +237,14 @@ function setupBudgetEvents(settings, expenses) {
       
       const newExpense = validateExpense({
         id: 'exp_' + Date.now(),
-        amount: parseFloat(amount),
+        amount: parsedAmount,
         category,
         date,
         notes
       });
       
-      expenses.push(newExpense);
-      setStorageItem(EXPENSES_KEY, expenses);
+      currentBudgetExpenses.push(newExpense);
+      setStorageItem(EXPENSES_KEY, currentBudgetExpenses);
       overlay.classList.add('hidden');
       
       initBudgetTracker();
@@ -256,15 +269,15 @@ function setupBudgetEvents(settings, expenses) {
   const saveSettingsBtn = document.getElementById('save-budget-settings-btn');
   if (saveSettingsBtn) {
     saveSettingsBtn.addEventListener('click', () => {
-      const limit = document.getElementById('settings-budget-limit').value.trim();
+      const limit = parseInt(document.getElementById('settings-budget-limit').value.trim(), 10);
       const name = document.getElementById('settings-savings-name').value.trim();
-      const target = document.getElementById('settings-savings-target').value.trim();
+      const target = parseInt(document.getElementById('settings-savings-target').value.trim(), 10);
       
-      if (limit) settings.monthlyLimit = parseInt(limit);
-      if (name) settings.savingsGoalName = name;
-      if (target) settings.savingsGoalTarget = parseInt(target);
+      if (Number.isFinite(limit) && limit > 0) currentBudgetSettings.monthlyLimit = limit;
+      if (name) currentBudgetSettings.savingsGoalName = name;
+      if (Number.isFinite(target) && target > 0) currentBudgetSettings.savingsGoalTarget = target;
       
-      setStorageItem(BUDGET_SETTINGS_KEY, settings);
+      setStorageItem(BUDGET_SETTINGS_KEY, currentBudgetSettings);
       initBudgetTracker();
       showToast("Budget limits saved! 💰");
     });
@@ -276,11 +289,14 @@ function setupBudgetEvents(settings, expenses) {
     addSavingsBtn.addEventListener('click', () => {
       const addInput = document.getElementById('settings-savings-add-amount');
       if (!addInput) return;
-      const cash = addInput.value.trim();
-      if (!cash || parseFloat(cash) <= 0) return;
+      const cash = parseInt(addInput.value.trim(), 10);
+      if (!Number.isFinite(cash) || cash <= 0) return;
       
-      settings.savingsGoalCurrent = Math.min(settings.savingsGoalTarget, settings.savingsGoalCurrent + parseInt(cash));
-      setStorageItem(BUDGET_SETTINGS_KEY, settings);
+      currentBudgetSettings.savingsGoalCurrent = Math.min(
+        currentBudgetSettings.savingsGoalTarget,
+        (Number(currentBudgetSettings.savingsGoalCurrent) || 0) + cash
+      );
+      setStorageItem(BUDGET_SETTINGS_KEY, currentBudgetSettings);
       addInput.value = '';
       
       initBudgetTracker();

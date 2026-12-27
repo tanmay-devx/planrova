@@ -283,6 +283,7 @@ export default function FocusScreen() {
                   sound.play();
                 }
               } else {
+                try { sound.remove(); } catch (e) {}
                 const source = matchingSoundMeta.isCustom 
                   ? matchingSoundMeta.localUri 
                   : SOUND_ASSETS[soundId];
@@ -378,8 +379,10 @@ export default function FocusScreen() {
         fileUri,
         {},
         (downloadProgressData) => {
-          const progress = downloadProgressData.totalBytesWritten / downloadProgressData.totalBytesExpectedToWrite;
-          setDownloadProgress(Math.round(progress * 100));
+          if (downloadProgressData.totalBytesExpectedToWrite > 0) {
+            const progress = downloadProgressData.totalBytesWritten / downloadProgressData.totalBytesExpectedToWrite;
+            setDownloadProgress(Math.min(100, Math.round(progress * 100)));
+          }
         }
       );
       
@@ -1113,6 +1116,13 @@ export default function FocusScreen() {
                       </View>
                       <TouchableOpacity 
                         onPress={async () => {
+                          if (soundObjects.current[track.id]) {
+                            try {
+                              soundObjects.current[track.id].pause();
+                              soundObjects.current[track.id].remove();
+                            } catch (e) {}
+                            delete soundObjects.current[track.id];
+                          }
                           try {
                             await FileSystem.deleteAsync(track.localUri, { idempotent: true });
                           } catch (e) {}

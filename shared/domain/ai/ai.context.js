@@ -11,6 +11,7 @@
 
 import { AI_CONTEXT_CATEGORIES } from './ai.types.js';
 import { hasDomainPermission } from './ai.permissions.js';
+import { redactSensitiveData } from './ai.privacy.js';
 
 export function assembleAIContext({
   permissions,
@@ -44,7 +45,7 @@ export function assembleAIContext({
     }
   }
 
-  let fullContext = contextLines.join('\n');
+  let fullContext = redactSensitiveData(contextLines.join('\n'));
 
   // Enforce strict character budget limit
   if (fullContext.length > maxCharacterLimit) {
@@ -96,11 +97,14 @@ function extractMinimizedDomainData(category, userData, targetDateStr) {
 
     case AI_CONTEXT_CATEGORIES.HABITS: {
       const habits = Array.isArray(userData.habits) ? userData.habits : [];
-      const active = habits.filter(h => h.isActive !== false && !h.archived);
+      const active = habits.filter(h => h && !h.deleted && h.isActive !== false && !h.archived);
       if (active.length === 0) return 'No active habits.';
-      return active.slice(0, 8).map(h =>
-        `- ${h.name} (Frequency: ${h.frequency || 'daily'}, Streak: ${h.streak || 0} days)`
-      ).join('\n');
+      return active.slice(0, 8).map(h => {
+        const freq = typeof h.frequency === 'object' && h.frequency !== null
+          ? (h.frequency.type || 'daily')
+          : (h.frequency || 'daily');
+        return `- ${h.name} (Frequency: ${freq}, Streak: ${h.streak || h.currentStreak || 0} days)`;
+      }).join('\n');
     }
 
     case AI_CONTEXT_CATEGORIES.WELLBEING: {
@@ -135,7 +139,7 @@ function extractMinimizedDomainData(category, userData, targetDateStr) {
 
     case AI_CONTEXT_CATEGORIES.NOTES: {
       const notes = Array.isArray(userData.notes) ? userData.notes : [];
-      const recent = notes.slice(0, 3);
+      const recent = notes.filter(n => n && !n.deleted).slice(0, 3);
       if (recent.length === 0) return 'No recent notes.';
       return recent.map(n => `- "${n.title || 'Untitled'}": ${(n.content || '').slice(0, 100)}...`).join('\n');
     }

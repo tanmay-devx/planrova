@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 
 export default function WindDownModal({ 
@@ -113,15 +113,39 @@ export default function WindDownModal({
     Vibration.vibrate(40);
     
     try {
-      // Save rating to users/{uid}/appData/day_ratings
-      const ratingRef = doc(db, 'users', userId, 'appData', 'day_ratings');
-      // Since ratings are stored by date, retrieve existing ratings or update
-      // For simplicity, write as key-value under the document
-      await setDoc(ratingRef, {
-        id: 'day_ratings',
-        [`rating_${todayStr}`]: selectedRating,
-        updated_at: Date.now()
-      }, { merge: true });
+      if (userId && userId !== 'guest') {
+        // Save rating under `value` JSON string so useFirestoreData hydrates it reliably
+        const ratingRef = doc(db, 'users', userId, 'appData', 'day_ratings');
+        let existingRatings = {};
+        try {
+          const existingSnap = await getDoc(ratingRef);
+          if (existingSnap.exists()) {
+            const rawVal = existingSnap.data()?.value;
+            if (rawVal) {
+              const parsed = typeof rawVal === 'string' ? JSON.parse(rawVal) : rawVal;
+              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                existingRatings = parsed;
+              }
+            }
+          }
+        } catch {
+          // Proceed with fresh map if existing doc cannot be read
+        }
+
+        const updatedRatings = {
+          ...existingRatings,
+          [todayStr]: selectedRating,
+          [`rating_${todayStr}`]: selectedRating
+        };
+
+        await setDoc(ratingRef, {
+          id: 'day_ratings',
+          value: JSON.stringify(updatedRatings),
+          [`rating_${todayStr}`]: selectedRating,
+          updated_at: Date.now(),
+          deleted: false
+        }, { merge: true });
+      }
 
       setTimeout(() => {
         setIsSavingRating(false);
@@ -175,10 +199,15 @@ export default function WindDownModal({
 
   const totalHabitsCount = habits?.length || 0;
   const completedHabitsCount = habits
-    ? habits.filter(h => (h.completionDates || h.logs || []).includes(todayStr)).length
+    ? habits.filter(h => ((h.completionDates?.length ? h.completionDates : h.logs) || []).includes(todayStr)).length
     : 0;
 
-  const totalSpentThisMonth = expenses ? expenses.reduce((sum, e) => sum + e.amount, 0) : 0;
+  const currentMonthKey = todayStr.slice(0, 7);
+  const totalSpentThisMonth = Array.isArray(expenses)
+    ? expenses
+        .filter(e => String(e?.date || '').startsWith(currentMonthKey))
+        .reduce((sum, e) => sum + (Number(e?.amount) || 0), 0)
+    : 0;
   const budgetStatus = totalSpentThisMonth > 5000 ? 'Over Budget' : 'On Track';
 
   // Math for score

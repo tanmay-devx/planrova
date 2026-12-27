@@ -140,8 +140,7 @@ export function renderShop() {
     const button = card.querySelector('.shop-item-btn');
     if (!isOwned) {
       button.addEventListener('click', () => {
-        if (coins >= seed.cost) {
-          deductCoins(seed.cost);
+        if (deductCoins(seed.cost)) {
           unlockSeed(seed.id);
           renderShop();
         } else {

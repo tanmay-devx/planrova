@@ -89,8 +89,11 @@ export function transformFinanceEntitiesToSchedulingInputs({
       // If goal has an active target date in the future
       if (goal.targetDate && goal.targetDate >= targetDateStr) {
         const linkId = `savings_${goal.id}_${targetDateStr}`;
+        const remainingMinor = typeof goal.remainingAmountMinor === 'number'
+          ? goal.remainingAmountMinor
+          : Math.max(0, (goal.targetAmountMinor || 0) - (goal.currentAmountMinor || 0));
         // Add contribution reminder if adhoc or user scheduled
-        if (!existingFinanceLinkIds.has(linkId) && goal.remainingAmountMinor > 0) {
+        if (!existingFinanceLinkIds.has(linkId) && remainingMinor > 0) {
           // Check if monthly contribution day (e.g. 1st of month)
           const isMonthStart = targetDateStr.endsWith('-01');
           if (isMonthStart) {

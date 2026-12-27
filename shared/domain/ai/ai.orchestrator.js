@@ -172,7 +172,25 @@ export async function approveAndExecuteProposal({
     throw new Error('Cannot execute a rejected proposal.');
   }
 
-  // Set proposal to approved before execution validation
+  if (proposal.approvalStatus === AI_PROPOSAL_STATUSES.EXPIRED) {
+    throw new Error('Cannot execute an expired proposal.');
+  }
+
+  if (
+    proposal.approvalStatus !== AI_PROPOSAL_STATUSES.PENDING_APPROVAL &&
+    proposal.approvalStatus !== AI_PROPOSAL_STATUSES.APPROVED
+  ) {
+    throw new Error(`Cannot execute proposal with status "${proposal.approvalStatus}".`);
+  }
+
+  // Validate expiry BEFORE transitioning to approved
+  if (proposal.expiresAt) {
+    const expMs = new Date(proposal.expiresAt).getTime();
+    if (!Number.isFinite(expMs) || expMs < Date.now()) {
+      throw new Error('Proposal has expired and cannot be executed.');
+    }
+  }
+
   const approvedProposal = {
     ...proposal,
     approvalStatus: AI_PROPOSAL_STATUSES.APPROVED

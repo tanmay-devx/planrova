@@ -1,4 +1,4 @@
-const CACHE_NAME = 'planrova-v2';
+const CACHE_NAME = 'planrova-v3';
 const ASSETS = [
   '/',
   '/index.html',
@@ -13,6 +13,7 @@ self.addEventListener('install', (event) => {
       return cache.addAll(ASSETS);
     })
   );
+  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -21,38 +22,53 @@ self.addEventListener('activate', (event) => {
       return Promise.all(
         keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
       );
-    })
+    }).then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  // Bypass cross-origin APIs, Firestore, Auth & proxy calls
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+
+  // Network-first for HTML navigations so users always get fresh deploys
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
+          return res;
+        })
+        .catch(() => caches.match('/index.html'))
+    );
+    return;
+  }
+
   event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      return cachedResponse || fetch(event.request).catch(() => {
-        // Fallback for document paths when offline
-        if (event.request.mode === 'navigate') {
-          return caches.match('/index.html');
-        }
-      });
+    caches.match(req).then((cachedResponse) => {
+      return cachedResponse || fetch(req).catch(() => undefined);
     })
   );
 });
 
 // ── 4. Background Push Notifications ───────────────────
 self.addEventListener('push', (event) => {
-  let data = { title: 'Planory Reminder', body: 'Stay on track! Check your tasks or take a hydration break.' };
+  let data = { title: 'Planrova Reminder', body: 'Stay on track! Check your tasks or take a hydration break.' };
   if (event.data) {
     try {
       data = event.data.json();
     } catch (e) {
-      data = { title: 'Planory Reminder', body: event.data.text() };
+      data = { title: 'Planrova Reminder', body: event.data.text() };
     }
   }
   
   const options = {
     body: data.body,
-    icon: '/favicon.svg',
-    badge: '/favicon.svg',
+    icon: '/favicon.ico',
+    badge: '/favicon.ico',
     vibrate: [100, 50, 100],
     data: {
       date: Date.now(),

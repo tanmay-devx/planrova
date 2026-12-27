@@ -1,4 +1,5 @@
 import { getStorageItem, setStorageItem } from '../utils/storage.js';
+import { escapeHtml } from '../utils/escapeHtml.js';
 import { formatDate } from '../utils/date.js';
 import { parseSingleTask } from '../utils/nlp.js';
 import { addTaskDirectly, renderGrid } from './tasks.js';
@@ -895,9 +896,11 @@ export function renderNotesLibrary() {
         cardTitle = words.slice(0, 6).join(" ") || "Untitled Note";
       }
       
-      let preview = cleanText.length > 120 ? cleanText.slice(0, 120) + "..." : cleanText;
+      let preview = escapeHtml(cleanText.length > 120 ? cleanText.slice(0, 120) + "..." : cleanText);
+      cardTitle = escapeHtml(cardTitle);
       if (query !== "") {
-        const regex = new RegExp(`(${query})`, 'gi');
+        const safeQuery = escapeHtml(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(`(${safeQuery})`, 'gi');
         preview = preview.replace(regex, `<mark style="background:#ffc048; color:#000;">$1</mark>`);
         cardTitle = cardTitle.replace(regex, `<mark style="background:#ffc048; color:#000;">$1</mark>`);
       }

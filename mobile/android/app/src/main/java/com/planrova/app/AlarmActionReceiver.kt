@@ -19,9 +19,12 @@ class AlarmActionReceiver : BroadcastReceiver() {
             val snoozeMinutes = alarmDetails?.optInt("snoozeTime")?.takeIf { it > 0 } ?: 5
             val snoozeTriggerTime = System.currentTimeMillis() + (snoozeMinutes * 60 * 1000L)
             AlarmScheduler.scheduleAlarm(context, alarmId, snoozeTriggerTime)
+            AlarmPrefs.setNextScheduledAlarm(context, alarmId, snoozeTriggerTime)
+            AlarmPrefs.addPendingXpDelta(context, -5)
             AlarmPrefs.logEvent(context, "SNOOZED", "id=$alarmId mins=$snoozeMinutes via=notification")
             AlarmPrefs.clearActiveAlarm(context)
             context.stopService(Intent(context, AlarmService::class.java))
+            AlarmKeepAliveService.sync(context)
         }
     }
 }

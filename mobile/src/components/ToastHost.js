@@ -18,21 +18,29 @@ export default function ToastHost() {
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(20)).current;
   const timerRef = useRef(null);
+  const activeIdRef = useRef(null);
 
-  const dismiss = () => {
+  const dismiss = (idToDismiss) => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    const targetId = idToDismiss || activeIdRef.current;
     Animated.parallel([
       Animated.timing(opacity, { toValue: 0, duration: 180, useNativeDriver: true }),
       Animated.timing(translateY, { toValue: 16, duration: 180, useNativeDriver: true }),
-    ]).start(() => setToast(null));
+    ]).start(({ finished }) => {
+      if (finished && activeIdRef.current === targetId) {
+        activeIdRef.current = null;
+        setToast(null);
+      }
+    });
   };
 
   useEffect(() => {
     const unsubscribe = subscribeToast((next) => {
       if (timerRef.current) clearTimeout(timerRef.current);
+      activeIdRef.current = next.id;
       setToast(next);
       opacity.setValue(0);
       translateY.setValue(20);
@@ -40,7 +48,7 @@ export default function ToastHost() {
         Animated.timing(opacity, { toValue: 1, duration: 220, useNativeDriver: true }),
         Animated.spring(translateY, { toValue: 0, friction: 8, tension: 80, useNativeDriver: true }),
       ]).start();
-      timerRef.current = setTimeout(dismiss, next.duration || 2600);
+      timerRef.current = setTimeout(() => dismiss(next.id), next.duration || 2600);
     });
     return () => {
       unsubscribe();

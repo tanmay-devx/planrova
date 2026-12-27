@@ -36,9 +36,9 @@ function applyTheme(theme) {
     document.documentElement.style.setProperty('--font-sans', "monospace");
   }
   
-  // Set pattern class on body
-  document.body.className = ''; // Reset
-  if (theme.pattern !== 'none') {
+  // Update only pattern classes (preserve theme-light/dark, time-of-day, zen & pomodoro modes)
+  document.body.classList.remove('pattern-dots', 'pattern-grid', 'pattern-noise');
+  if (theme.pattern && theme.pattern !== 'none') {
     document.body.classList.add(`pattern-${theme.pattern}`);
   }
   

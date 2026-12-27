@@ -121,14 +121,18 @@ export default function ProjectsScreen() {
         progress = Math.round((mScore * milestoneWeight + tScore * taskWeight) * 100);
       }
 
-      // Health diagnostic
+      // Health diagnostic (parse YYYY-MM-DD at local noon to avoid UTC midnight shift)
       let health = 'ON_TRACK';
       if (proj.targetDate) {
-        const daysRemaining = Math.ceil((new Date(proj.targetDate) - new Date()) / (1000 * 60 * 60 * 24));
-        if (daysRemaining < 3 && progress < 60) {
-          health = 'OFF_TRACK';
-        } else if (daysRemaining < 7 && progress < 40) {
-          health = 'AT_RISK';
+        const rawDate = String(proj.targetDate).slice(0, 10);
+        const parsedTarget = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? new Date(`${rawDate}T12:00:00`) : new Date(proj.targetDate);
+        if (!Number.isNaN(parsedTarget.getTime())) {
+          const daysRemaining = Math.ceil((parsedTarget - new Date()) / (1000 * 60 * 60 * 24));
+          if (daysRemaining < 3 && progress < 60) {
+            health = 'OFF_TRACK';
+          } else if (daysRemaining < 7 && progress < 40) {
+            health = 'AT_RISK';
+          }
         }
       }
 
@@ -150,11 +154,25 @@ export default function ProjectsScreen() {
       return;
     }
 
+    const trimmedDate = newTargetDate.trim();
+    if (trimmedDate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmedDate) || Number.isNaN(new Date(`${trimmedDate}T12:00:00`).getTime())) {
+        Alert.alert('Invalid Date', 'Please use YYYY-MM-DD format for the target deadline (e.g. 2026-12-31).');
+        return;
+      }
+      const [yy, mm, dd] = trimmedDate.split('-').map(Number);
+      const check = new Date(yy, mm - 1, dd);
+      if (check.getFullYear() !== yy || check.getMonth() !== mm - 1 || check.getDate() !== dd) {
+        Alert.alert('Invalid Date', 'Please enter a real calendar date in YYYY-MM-DD format.');
+        return;
+      }
+    }
+
     const newProject = {
       id: `proj_${Date.now()}`,
       title: newTitle.trim(),
       description: newDesc.trim(),
-      targetDate: newTargetDate.trim() || null,
+      targetDate: trimmedDate || null,
       category: newCategory,
       status: 'in_progress',
       createdAt: new Date().toISOString()

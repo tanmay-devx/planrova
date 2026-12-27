@@ -72,9 +72,9 @@ export function initCommandPalette() {
     const assessments = getStorageItem(ACADEMIC_STORAGE_KEYS.ASSESSMENTS, []);
     const syllabusTopics = getStorageItem(ACADEMIC_STORAGE_KEYS.SYLLABUS_TOPICS, []);
     const expenses = getStorageItem('expenses', []);
-    const transactions = getStorageItem('planrova_finance_transactions', []);
-    const combinedTxns = [...expenses, ...transactions];
-    const budgets = getStorageItem('planrova_finance_budgets', []);
+    const transactions = getStorageItem('finance_transactions', []);
+    const combinedTxns = transactions.length > 0 ? transactions : expenses;
+    const budgets = getStorageItem('finance_budgets', []);
     const habits = getStorageItem('user_habits', []);
     const actions = getSystemActions();
 

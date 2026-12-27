@@ -147,7 +147,7 @@ export function startRealtimeSync() {
   const appDataRef = collection(db, 'users', user.uid, 'appData');
 
   _unsubscribeSync = onSnapshot(appDataRef, async (snapshot) => {
-    snapshot.docChanges().forEach(async (change) => {
+    for (const change of snapshot.docChanges()) {
       if (change.type === 'added' || change.type === 'modified') {
         const cloudData = change.doc.data();
         const itemKey = cloudData.id || change.doc.id;
@@ -205,7 +205,7 @@ export function startRealtimeSync() {
           }
         }
       }
-    });
+    }
   }, (err) => {
     console.error('[SyncEngine] Realtime snapshot listener error:', err);
     updateSyncStatus('error', { lastError: err.message });
@@ -292,19 +292,17 @@ export function resolveSyncConflict(key, localRecord, cloudData) {
 
           if (cloudItem) {
             // If either side explicitly marked as deleted with tombstone, keep deleted
-            if (cloudItem.deleted || item.deleted) {
+            if (cloudItem.deleted || cloudItem.deletedAt || item.deleted || item.deletedAt) {
               mergedMap.set(id, { ...cloudItem, ...item, deleted: true });
             } else {
-              // LWW per item based on updated_at
-              const cloudTimestamp = cloudItem.updated_at || 0;
-              const localTimestamp = item.updated_at || 0;
+              // LWW per item accepting both snake_case updated_at and camelCase updatedAt
+              const cloudTimestamp = cloudItem.updated_at || cloudItem.updatedAt || 0;
+              const localTimestamp = item.updated_at || item.updatedAt || 0;
               const winner = localTimestamp >= cloudTimestamp ? { ...cloudItem, ...item } : { ...item, ...cloudItem };
-
-              // Completion retention: if either side marked completed, preserve completed
-              if (cloudItem.completed || item.completed) {
+              // Preserve completed status if either device marked the task completed (documented conflict invariant)
+              if (key === 'tasks' && (cloudItem.completed || item.completed)) {
                 winner.completed = true;
               }
-
               mergedMap.set(id, winner);
             }
           } else {
@@ -330,13 +328,12 @@ export function resolveSyncConflict(key, localRecord, cloudData) {
   // Object-level merges for settings & metrics
   if (typeof localVal === 'object' && typeof cloudVal === 'object') {
     if (key === 'gamification') {
-      const maxLvl = Math.max(localVal.level || 1, cloudVal.level || 1);
-      const maxXp = Math.max(localVal.xp || 0, cloudVal.xp || 0);
-      return { 
-        ...cloudVal, 
-        ...localVal, 
-        level: maxLvl, 
-        xp: maxXp 
+      // Preserve highest achieved level and XP across devices (documented conflict invariant)
+      return {
+        ...cloudVal,
+        ...localVal,
+        level: Math.max(localVal.level || 1, cloudVal.level || 1),
+        xp: Math.max(localVal.xp || 0, cloudVal.xp || 0)
       };
     }
     if (key === 'hydration') {

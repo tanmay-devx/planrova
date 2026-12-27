@@ -12,7 +12,7 @@ describe('PWA Service Worker & Web Manifest Audit', () => {
     const swContent = fs.readFileSync(swPath, 'utf8');
 
     // Verify cache version bumped
-    expect(swContent).toContain("CACHE_NAME = 'planrova-v2'");
+    expect(swContent).toContain("CACHE_NAME = 'planrova-v3'");
     // Verify offline navigation fallback
     expect(swContent).toContain("event.request.mode === 'navigate'");
     expect(swContent).toContain("caches.match('/index.html')");

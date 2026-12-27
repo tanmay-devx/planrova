@@ -81,11 +81,13 @@ export default function AIAssistantScreen({ navigation }) {
   const handleApproveProposal = async (proposal) => {
     const domainHandlers = {
       [AI_ACTION_TYPES.CREATE_TASK]: async (payload) => {
+        const due = payload.dueDate || new Date().toLocaleDateString('en-CA');
         const newTask = {
           id: `task_${Date.now()}`,
           title: payload.title,
           priority: payload.priority || 'medium',
-          dueDate: payload.dueDate || new Date().toLocaleDateString('en-CA'),
+          date: due,
+          dueDate: due,
           completed: false,
           createdAt: new Date().toISOString()
         };

@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { scheduleWaterReminders, cancelReminders, requestNotificationPermission } from '../utils/notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
+import { useRoute, useNavigation } from '@react-navigation/native';
 
 
 const DRINK_TYPES = [
@@ -24,7 +25,7 @@ const WaveOverlay = () => {
   const waveAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    Animated.loop(
+    const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(waveAnim, {
           toValue: 1,
@@ -39,7 +40,9 @@ const WaveOverlay = () => {
           useNativeDriver: true,
         })
       ])
-    ).start();
+    );
+    loop.start();
+    return () => loop.stop();
   }, []);
 
   const translateX = waveAnim.interpolate({
@@ -70,7 +73,9 @@ const Bubble = ({ delay }) => {
   const size = useRef(Math.random() * 4 + 3).current;
 
   useEffect(() => {
+    let mounted = true;
     const startAnim = () => {
+      if (!mounted) return;
       anim.setValue(0);
       Animated.sequence([
         Animated.delay(delay),
@@ -80,9 +85,15 @@ const Bubble = ({ delay }) => {
           easing: Easing.linear,
           useNativeDriver: true,
         })
-      ]).start(() => startAnim());
+      ]).start(({ finished }) => {
+        if (finished && mounted) startAnim();
+      });
     };
     startAnim();
+    return () => {
+      mounted = false;
+      anim.stopAnimation();
+    };
   }, []);
 
   const translateY = anim.interpolate({
@@ -112,10 +123,12 @@ const Bubble = ({ delay }) => {
 };
 
 export default function HydrationScreen() {
+  const route = useRoute();
+  const navigation = useNavigation();
   const userId = auth.currentUser ? auth.currentUser.uid : 'guest';
   const hydrationCheckedRef = useRef(false);
-  const [hydration, setHydration] = useFirestoreData('hydration', { water: 0, target: 2000 });
-  const [logs, setLogs] = useFirestoreData('hydration_logs', []);
+  const [hydration, setHydration, hydrationLoading] = useFirestoreData('hydration', { water: 0, target: 2000 });
+  const [logs, setLogs, logsLoading] = useFirestoreData('hydration_logs', []);
   const [gamification, setGamification] = useFirestoreData('gamification', { level: 1, xp: 0 });
 
   const [refreshing, setRefreshing] = useState(false);
@@ -144,13 +157,28 @@ export default function HydrationScreen() {
   const [challengeTimer, setChallengeTimer] = useState(60);
   const [challengeWon, setChallengeWon] = useState(false);
 
-  // Daily midnight reset & target validation
+  // Restore saved reminder toggle preference
   useEffect(() => {
+    AsyncStorage.getItem(`hydration_alerts_enabled_${userId}`)
+      .then((saved) => {
+        if (saved === 'true') setAlertsEnabled(true);
+      })
+      .catch(() => {});
+  }, [userId]);
+
+  // Daily midnight reset & target validation (wait until hydration + logs finish loading)
+  useEffect(() => {
+    if (hydrationLoading || logsLoading) return;
     if (hydration && !hydrationCheckedRef.current) {
       hydrationCheckedRef.current = true;
       const checkAndResetDaily = async () => {
-        const todayStr = new Date().toLocaleDateString('en-CA');
-        const lastResetDate = await AsyncStorage.getItem(`hydration_reset_date_${userId}`);
+        const todayKey = new Date().toLocaleDateString('en-CA');
+        let lastResetDate = null;
+        try {
+          lastResetDate = await AsyncStorage.getItem(`hydration_reset_date_${userId}`);
+        } catch {
+          return;
+        }
         
         let currentTargetVal = hydration.target;
         let shouldReset = false;
@@ -160,16 +188,24 @@ export default function HydrationScreen() {
           shouldReset = true;
         }
         
-        if (lastResetDate !== todayStr) {
+        if (lastResetDate !== todayKey) {
           setHydration({ water: 0, target: currentTargetVal });
-          await AsyncStorage.setItem(`hydration_reset_date_${userId}`, todayStr);
+          AsyncStorage.setItem(`hydration_reset_date_${userId}`, todayKey).catch(() => {});
         } else if (shouldReset) {
           setHydration({ ...hydration, target: currentTargetVal });
         }
       };
       checkAndResetDaily();
     }
-  }, [hydration]);
+  }, [hydration, hydrationLoading, logsLoading, userId]);
+
+  // Handle quick action deep-link from notifications / widgets
+  useEffect(() => {
+    if (route.params?.action === 'log_water' && !hydrationLoading && !logsLoading && hydrationCheckedRef.current) {
+      addCustomDrink(DRINK_TYPES[0]);
+      navigation.setParams({ action: undefined });
+    }
+  }, [route.params?.action, hydrationLoading, logsLoading]);
 
   // Handle Challenge Timer
   useEffect(() => {
@@ -192,11 +228,14 @@ export default function HydrationScreen() {
       const granted = await requestNotificationPermission();
       if (granted) {
         await scheduleWaterReminders();
+        AsyncStorage.setItem(`hydration_alerts_enabled_${userId}`, 'true').catch(() => {});
       } else {
         setAlertsEnabled(false);
+        AsyncStorage.setItem(`hydration_alerts_enabled_${userId}`, 'false').catch(() => {});
       }
     } else {
       await cancelReminders('water');
+      AsyncStorage.setItem(`hydration_alerts_enabled_${userId}`, 'false').catch(() => {});
     }
   };
 
@@ -384,7 +423,8 @@ export default function HydrationScreen() {
 
   // Stats Calculations
   const todayStr = new Date().toDateString();
-  const logsToday = logs.filter(log => new Date(log.timestamp).toDateString() === todayStr).length;
+  const todayLogs = logs.filter(log => new Date(log.timestamp).toDateString() === todayStr);
+  const logsToday = todayLogs.length;
 
   const calculateStreak = () => {
     if (!logs || logs.length === 0) return 0;
@@ -578,7 +618,7 @@ export default function HydrationScreen() {
           {/* Today's Timeline */}
           <Text style={styles.sectionTitle}>TODAY'S TIMELINE</Text>
           <View style={styles.timelineCard}>
-            {logs.length === 0 ? (
+            {todayLogs.length === 0 ? (
               <View style={styles.emptyTimelineCard}>
                 <Ionicons name="water-outline" size={32} color="#5A6070" style={{ marginBottom: 6 }} />
                 <Text style={styles.emptyTimelineText}>No water logged today yet</Text>
@@ -586,12 +626,12 @@ export default function HydrationScreen() {
               </View>
             ) : (
               <View>
-                {logs.slice(0, 5).map((log, index) => (
+                {todayLogs.slice(0, 5).map((log, index) => (
                   <View key={log.id} style={styles.timelineItem}>
                     <View style={styles.timelineLeftColumn}>
                       <Text style={styles.timelineTimeText}>{log.time}</Text>
                       <View style={[styles.timelineNode, { backgroundColor: log.color || '#4B6BFB' }]} />
-                      {index < logs.slice(0, 5).length - 1 && <View style={styles.timelineConnector} />}
+                      {index < todayLogs.slice(0, 5).length - 1 && <View style={styles.timelineConnector} />}
                     </View>
                     <View style={styles.timelineRightCard}>
                       <Text style={styles.timelineTitleText}>{log.name}</Text>

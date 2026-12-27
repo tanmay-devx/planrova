@@ -1,4 +1,5 @@
 import { getStorageItem, setStorageItem } from '../utils/storage.js';
+import { escapeHtml } from '../utils/escapeHtml.js';
 import { getStartOfWeek, getWeekDays, formatDate, formatTime, getDayName, getFormattedDateRange } from '../utils/date.js';
 import { setFocusTask, addForestGrowth } from './pomodoro.js';
 import { renderMonthlyCalendar } from './monthly-cal.js';
@@ -173,18 +174,18 @@ function createTaskCard(task) {
     ? allNotes.find(n => n.linkedTasks && n.linkedTasks.includes(task.id))
     : null;
   const primaryNote = linkedNotes[0] || legacyNote;
-  const noteIndicator = primaryNote ? `<span class="task-linked-note-indicator" data-date="${primaryNote.date}" title="Linked Note: ${primaryNote.title || 'Untitled Note'}${linkedNotes.length > 1 ? ` (+${linkedNotes.length - 1} more)` : ''}" style="cursor:pointer; margin-left: 6px; font-size:11px; display:inline-flex; align-items:center;"><svg class="task-svg" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" style="display:inline-block; vertical-align:middle;"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></span>` : '';
+  const noteIndicator = primaryNote ? `<span class="task-linked-note-indicator" data-date="${escapeHtml(primaryNote.date)}" title="Linked Note: ${escapeHtml(primaryNote.title || 'Untitled Note')}${linkedNotes.length > 1 ? ` (+${linkedNotes.length - 1} more)` : ''}" style="cursor:pointer; margin-left: 6px; font-size:11px; display:inline-flex; align-items:center;"><svg class="task-svg" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" style="display:inline-block; vertical-align:middle;"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></span>` : '';
   
   card.innerHTML = `
     <div class="task-card-header">
       <div class="task-card-title-wrap">
         <div class="drag-handle" style="cursor: grab; opacity: 0.4; margin-right: 4px; font-weight:700; user-select:none;">⋮⋮</div>
         <div class="task-checkbox ${task.completed ? 'checked' : ''}"></div>
-        <div class="task-title" style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap;">${task.title} ${noteIndicator}</div>
+        <div class="task-title" style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap;">${escapeHtml(task.title)} ${noteIndicator}</div>
       </div>
-      <div class="task-priority-dot" style="background-color: var(--color-${task.priority || 'medium'})" title="${task.priority} priority"></div>
+      <div class="task-priority-dot" style="background-color: var(--color-${escapeHtml(task.priority || 'medium')})" title="${escapeHtml(task.priority)} priority"></div>
     </div>
-    ${task.desc ? `<div style="font-size:11px; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-left:36px;">${task.desc}</div>` : ''}
+    ${task.desc ? `<div style="font-size:11px; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-left:36px;">${escapeHtml(task.desc)}</div>` : ''}
     <div class="task-card-footer" style="padding-left: 36px;">
       <div class="task-card-time" style="display:flex; align-items:center;">
         <svg class="task-svg" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" style="display:inline-block; vertical-align:middle; margin-right:4px;"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> ${task.startTime ? formatTime(task.startTime) : 'All Day'}
@@ -369,10 +370,10 @@ function deleteTaskWithUndo(id) {
   }, 5000);
 }
 
-// Hook Undo button click
+// Hook Undo button click (null-safe in case DOM isn't mounted yet)
 let lastMovedTaskInfo = null;
 
-document.getElementById('undo-btn').addEventListener('click', () => {
+document.getElementById('undo-btn')?.addEventListener('click', () => {
   if (lastDeletedTask) {
     const tasks = getStorageItem(TASKS_KEY, []);
     tasks.push(lastDeletedTask);

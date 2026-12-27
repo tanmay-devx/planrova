@@ -30,20 +30,25 @@ service cloud.firestore {
         && request.resource.data.uid == userId
         && request.resource.data.email is string
         && request.resource.data.email.size() <= 254
-        && request.resource.data.email.matches('.*@.*');
+        && request.resource.data.email.matches('.*@.*')
+        && (!('email' in request.auth.token) || request.resource.data.email.lower() == request.auth.token.email.lower());
       allow delete: if isOwner(userId);
     }
 
     // ── 3. Studypool Collaborative Rooms ──────────────────────────────
     match /studypool_rooms/{roomId} {
       allow read: if isAuthenticated();
-      // Allow authenticated users to create rooms with reasonable name length
+      // Allow authenticated users to create rooms claiming their own UID as creator/host
       allow create: if isAuthenticated() 
         && request.resource.data.name is string 
-        && request.resource.data.name.size() <= 100;
-      // Allow participants to update room state (join/leave/status) while protecting ownership
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.createdBy == request.auth.uid
+        && (!('hostId' in request.resource.data) || request.resource.data.hostId == request.auth.uid);
+      // Allow participants to update room state while protecting ownership & name constraints
       allow update: if isAuthenticated()
         && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 100
         && (
           request.resource.data.hostId == resource.data.hostId ||
           resource.data.createdBy == request.auth.uid ||
@@ -62,10 +67,12 @@ service cloud.firestore {
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 1000;
-        // Authorship immutability on message update
+        // Authorship immutability & size limit on message update
         allow update: if isAuthenticated()
           && request.auth.uid == resource.data.uid
-          && request.resource.data.uid == resource.data.uid;
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 1000;
         allow delete: if isAuthenticated() && request.auth.uid == resource.data.uid;
       }
     }
@@ -83,7 +90,12 @@ service cloud.firestore {
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.text is string
         && request.resource.data.text.size() <= 1000;
-      allow update, delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow update: if isAuthenticated()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 1000;
+      allow delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
     }
 
     // ── Default Deny ─────────────────────────────────────────────────

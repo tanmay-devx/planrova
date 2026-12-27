@@ -1,4 +1,5 @@
 import { getStorageItem } from '../utils/storage.js';
+import { escapeHtml } from '../utils/escapeHtml.js';
 import { formatDate } from '../utils/date.js';
 
 let notificationTimer = null;
@@ -19,14 +20,14 @@ export function initNotifications() {
 export function showSystemNotification(title, body) {
   // 1. Show browser notification if permitted
   if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-    new Notification(title, { body, icon: '/favicon.svg' });
+    new Notification(title, { body, icon: '/favicon.ico' });
   }
 
   // 2. Show in-app toast
   const toast = document.getElementById('notif-toast');
   const msgEl = document.getElementById('notif-msg');
   if (toast && msgEl) {
-    msgEl.innerHTML = `<strong>${title}</strong><br>${body}`;
+    msgEl.innerHTML = `<strong>${escapeHtml(title)}</strong><br>${escapeHtml(body)}`;
     toast.classList.remove('hidden');
     clearTimeout(toast._hideTimer);
     toast._hideTimer = setTimeout(() => {
@@ -99,8 +100,13 @@ function checkHabits() {
   const lastNudgeDate = sessionStorage.getItem('planory_last_habit_nudge_date');
   if (lastNudgeDate === todayStr) return;
 
-  // Find uncompleted habits
-  const uncompleted = habits.filter(h => !logs[h.id] || !logs[h.id].includes(todayStr));
+  // Find uncompleted habits (check canonical completionDates and legacy habit_logs)
+  const uncompleted = habits.filter(h => {
+    const doneDates = Array.isArray(h.completionDates) && h.completionDates.length > 0
+      ? h.completionDates
+      : (Array.isArray(logs[h.id]) ? logs[h.id] : []);
+    return !doneDates.includes(todayStr);
+  });
 
   if (uncompleted.length > 0) {
     // Nudge about the first uncompleted habit

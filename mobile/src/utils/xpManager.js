@@ -9,7 +9,9 @@ import * as Haptics from 'expo-haptics';
  * Returns the new gamification state { level, xp, leveledUp }.
  */
 export const awardXP = async (userId, currentGamification, amount, reason) => {
-  const progress = calculateXPProgress(currentGamification.level || 1, currentGamification.xp || 0, amount);
+  const safeLevel = currentGamification?.level || 1;
+  const safeXP = currentGamification?.xp || 0;
+  const progress = calculateXPProgress(safeLevel, safeXP, amount);
 
   if (progress.leveledUp) {
     try {
@@ -39,9 +41,11 @@ export const awardXP = async (userId, currentGamification, amount, reason) => {
       const cloudData = historySnap.data();
       if (cloudData.value) {
         try {
-          logs = typeof cloudData.value === 'string' ? JSON.parse(cloudData.value) : cloudData.value;
+          const parsedLogs = typeof cloudData.value === 'string' ? JSON.parse(cloudData.value) : cloudData.value;
+          logs = Array.isArray(parsedLogs) ? parsedLogs : [];
         } catch (e) {
           console.error('[XP Manager] Failed to parse history logs:', e);
+          logs = [];
         }
       }
     }

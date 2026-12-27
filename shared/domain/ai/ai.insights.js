@@ -178,10 +178,20 @@ export function analyzeWellbeingProductivityCorrelation({
 
   if (!tasks.length || !hydration.length) return insights;
 
+  // Safe YYYY-MM-DD key extractor (supports both ISO strings and numeric epoch ms)
+  const toDateKey = (val) => {
+    if (!val) return '';
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      return new Date(val).toLocaleDateString('en-CA');
+    }
+    return String(val).slice(0, 10);
+  };
+
   // Group tasks by completion date or dueDate
   const tasksByDate = {};
   for (const t of tasks) {
-    const dateKey = (t.completedAt || t.dueDate || t.updatedAt || '').slice(0, 10);
+    if (!t || t.deleted) continue;
+    const dateKey = toDateKey(t.completedAt || t.dueDate || t.date || t.updatedAt);
     if (dateKey && dateKey.length === 10) {
       if (!tasksByDate[dateKey]) tasksByDate[dateKey] = { total: 0, completed: 0 };
       tasksByDate[dateKey].total += 1;
@@ -194,7 +204,8 @@ export function analyzeWellbeingProductivityCorrelation({
   // Group hydration by date
   const hydrationByDate = {};
   for (const h of hydration) {
-    const dateKey = (h.date || h.timestamp || h.createdAt || '').slice(0, 10);
+    if (!h || h.deleted) continue;
+    const dateKey = toDateKey(h.dateKey || h.date || h.timestamp || h.createdAt);
     if (dateKey && dateKey.length === 10) {
       const ml = Number(h.amountMl || (h.glasses ? h.glasses * 250 : 0) || h.amount || 0);
       hydrationByDate[dateKey] = (hydrationByDate[dateKey] || 0) + ml;
@@ -262,9 +273,10 @@ export function analyzeSpendingPatterns({
   const nowDate = new Date(now);
 
   const expenses = transactions.filter(t => {
-    const amt = Number(t.amount || 0);
-    const isExpType = t.type === 'expense' || t.category !== 'income';
-    return isExpType && (amt > 0 || (amt < 0 && t.type === 'expense'));
+    if (!t || t.deleted || t.deletedAt || t.isRefund) return false;
+    const amt = Math.abs(Number(t.amount ?? (t.amountMinor ? t.amountMinor / 100 : 0)));
+    const isExpType = t.type === 'expense' || (!t.type && t.category !== 'income');
+    return isExpType && amt > 0;
   });
 
   if (expenses.length < 5) return insights;
@@ -275,10 +287,14 @@ export function analyzeSpendingPatterns({
   let weekendCount = 0;
 
   for (const txn of expenses) {
-    const dateStr = txn.date || txn.timestamp || txn.createdAt;
+    const dateStr = txn.transactionDate || txn.date || txn.timestamp || txn.createdAt;
     if (!dateStr) continue;
-    const day = new Date(dateStr).getDay(); // 0 = Sun, 5 = Fri, 6 = Sat
-    const absAmount = Math.abs(Number(txn.amount || 0));
+    const parsedDate = typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+      ? new Date(`${dateStr}T12:00:00`)
+      : new Date(dateStr);
+    if (Number.isNaN(parsedDate.getTime())) continue;
+    const day = parsedDate.getDay(); // 0 = Sun, 5 = Fri, 6 = Sat
+    const absAmount = Math.abs(Number(txn.amount ?? (txn.amountMinor ? txn.amountMinor / 100 : 0)));
 
     if (day === 0 || day === 5 || day === 6) {
       weekendTotal += absAmount;

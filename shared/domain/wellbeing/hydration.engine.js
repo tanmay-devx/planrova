@@ -98,7 +98,13 @@ export function generateHydrationReminderSlots({
   const endTotalMin = sH * 60 + sM;
   const slots = [];
 
-  if (startTotalMin >= endTotalMin) {
+  if (
+    !Number.isFinite(startTotalMin) ||
+    !Number.isFinite(endTotalMin) ||
+    !Number.isFinite(intervalMinutes) ||
+    intervalMinutes <= 0 ||
+    startTotalMin >= endTotalMin
+  ) {
     return slots;
   }
 

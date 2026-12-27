@@ -339,12 +339,12 @@ export function generateScheduleProposal({
   });
 
   // 7. Conflict Detection on Proposed Schedule
+  // Note: proposedBlocks already includes availability.fixedCommitments — do not pass them twice.
   const conflicts = detectSchedulingConflicts({
     date: dateStr,
     blocks: proposedBlocks,
     tasks,
-    availability: userAvailability,
-    fixedCommitments: availability.fixedCommitments
+    availability: userAvailability
   });
 
   // 8. Input Snapshot Hash (Enables Complete Freshness Validation)

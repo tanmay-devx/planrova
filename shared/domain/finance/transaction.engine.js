@@ -171,7 +171,7 @@ export function queryTransactions(transactions = [], {
       // default: date
       comp = (a.transactionDate || '').localeCompare(b.transactionDate || '');
       if (comp === 0) {
-        comp = (a.createdAt || '').localeCompare(b.createdAt || '');
+        comp = String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
       }
     }
     return sortDirection === 'desc' ? -comp : comp;

@@ -6,8 +6,11 @@
 
 import { getSyncStatus, syncPendingChanges } from '../../db/syncEngine.js';
 import { getStorageItem, setStorageItem } from '../../utils/storage.js';
+import { escapeHtml } from '../../utils/escapeHtml.js';
 
 export const CONFLICT_LOG_KEY = 'planrova_sync_conflicts';
+let syncListenersInitialized = false;
+let syncDocClickInitialized = false;
 
 /**
  * Initializes the Sync Status indicator in the top header.
@@ -30,8 +33,9 @@ export function initSyncStatusUI() {
   // Render initial status
   renderSyncStatusPill(container, getSyncStatus());
 
-  // Listen to custom sync status events from SyncEngine
-  if (typeof window !== 'undefined') {
+  // Listen to custom sync status events from SyncEngine (register only once)
+  if (typeof window !== 'undefined' && !syncListenersInitialized) {
+    syncListenersInitialized = true;
     window.addEventListener('planrova:sync_status', (e) => {
       renderSyncStatusPill(container, e.detail || getSyncStatus());
     });
@@ -205,12 +209,17 @@ export function renderSyncStatusPill(container, status = {}) {
       dropdown.classList.toggle('hidden');
     });
 
-    // Close on outside click
-    document.addEventListener('click', (e) => {
-      if (!container.contains(e.target)) {
-        dropdown.classList.add('hidden');
-      }
-    });
+    // Close on outside click (register once globally)
+    if (!syncDocClickInitialized) {
+      syncDocClickInitialized = true;
+      document.addEventListener('click', (e) => {
+        const host = document.getElementById('sync-status-indicator-container');
+        const dd = document.getElementById('sync-details-dropdown');
+        if (host && dd && !host.contains(e.target)) {
+          dd.classList.add('hidden');
+        }
+      });
+    }
   }
 
   if (syncNowBtn) {
@@ -231,7 +240,7 @@ function renderConflictListHTML() {
   }
   return conflicts.slice(0, 3).map(c => `
     <div style="padding: 2px 0; border-bottom: 1px dashed rgba(255,255,255,0.05);">
-      <span style="color: var(--accent); font-weight: 600;">${c.key}:</span> ${c.message}
+      <span style="color: var(--accent); font-weight: 600;">${escapeHtml(c.key)}:</span> ${escapeHtml(c.message)}
     </div>
   `).join('');
 }

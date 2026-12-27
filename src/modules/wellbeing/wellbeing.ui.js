@@ -25,6 +25,7 @@ import { evaluateHabitConsistency, toggleHabitCompletion } from '../../../shared
 import { calculateDailyHydration, calculateWeeklyHydration } from '../../../shared/domain/wellbeing/hydration.engine.js';
 import { evaluateRoutineProgress, toggleRoutineStep } from '../../../shared/domain/wellbeing/routine.engine.js';
 import { normalizeHabit } from '../../../shared/domain/entities/habit.schema.js';
+import { escapeHtml } from '../../utils/escapeHtml.js';
 
 let isInitialized = false;
 
@@ -117,7 +118,7 @@ export function renderWellbeingWorkspace() {
         </div>
 
         <div style="display:flex; gap:8px;">
-          <input type="text" id="checkin-note-input" value="${todayCheckIn.personalNote || ''}" placeholder="How are you feeling today?" style="flex:1; padding:8px 12px; border-radius:8px; border:1px solid var(--border-color); background:var(--bg-primary); color:var(--text-primary); font-size:13px;">
+          <input type="text" id="checkin-note-input" value="${escapeHtml(todayCheckIn.personalNote || '')}" placeholder="How are you feeling today?" style="flex:1; padding:8px 12px; border-radius:8px; border:1px solid var(--border-color); background:var(--bg-primary); color:var(--text-primary); font-size:13px;">
           <button id="btn-save-checkin" class="btn btn-secondary" style="font-size:12px;">Save</button>
         </div>
       </div>
@@ -134,7 +135,7 @@ export function renderWellbeingWorkspace() {
               <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:var(--bg-primary); border-radius:8px;">
                 <div style="display:flex; align-items:center; gap:10px;">
                   <input type="checkbox" class="habit-toggle" data-id="${h.habitId}" ${h.isCompletedToday ? 'checked' : ''} style="width:18px; height:18px; cursor:pointer;">
-                  <span style="font-weight:600; font-size:14px; ${h.isCompletedToday ? 'text-decoration:line-through; opacity:0.7;' : ''}">${h.name}</span>
+                  <span style="font-weight:600; font-size:14px; ${h.isCompletedToday ? 'text-decoration:line-through; opacity:0.7;' : ''}">${escapeHtml(h.name)}</span>
                 </div>
                 <div style="display:flex; align-items:center; gap:4px; font-size:13px; font-weight:700; color:#F59E0B;">
                   <span>🔥</span> ${h.currentStreak}
@@ -152,14 +153,14 @@ export function renderWellbeingWorkspace() {
           ${evaluatedRoutines.map(({ routine, progress }) => `
             <div style="padding:12px; background:var(--bg-primary); border-radius:8px;">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                <span style="font-weight:600; font-size:14px;">${routine.title}</span>
+                <span style="font-weight:600; font-size:14px;">${escapeHtml(routine.title)}</span>
                 <span style="font-size:11px; color:var(--text-secondary);">${progress.totalDurationMinutes} min</span>
               </div>
               <div style="display:flex; flex-direction:column; gap:6px;">
                 ${(routine.steps || []).map(step => `
                   <div style="display:flex; align-items:center; gap:8px; font-size:13px;">
-                    <input type="checkbox" class="routine-step-toggle" data-routine-id="${routine.id}" data-step-id="${step.id}" ${step.isCompleted ? 'checked' : ''} style="cursor:pointer;">
-                    <span style="${step.isCompleted ? 'text-decoration:line-through; opacity:0.6;' : ''}">${step.title} (${step.durationMinutes}m)</span>
+                    <input type="checkbox" class="routine-step-toggle" data-routine-id="${escapeHtml(routine.id)}" data-step-id="${escapeHtml(step.id)}" ${step.isCompleted ? 'checked' : ''} style="cursor:pointer;">
+                    <span style="${step.isCompleted ? 'text-decoration:line-through; opacity:0.6;' : ''}">${escapeHtml(step.title)} (${step.durationMinutes}m)</span>
                   </div>
                 `).join('')}
               </div>
@@ -192,10 +193,13 @@ function setupWellbeingEventListeners() {
       document.querySelectorAll('.btn-energy-select').forEach(b => {
         b.style.background = 'var(--bg-primary)';
         b.style.color = 'var(--text-primary)';
+        b.removeAttribute('data-active');
+        b.classList.remove('active');
       });
       btn.style.background = '#8B5CF6';
       btn.style.color = '#fff';
       btn.setAttribute('data-active', 'true');
+      btn.classList.add('active');
     }
 
     // Save check-in

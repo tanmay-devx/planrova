@@ -364,12 +364,12 @@ function collectLocalUserData() {
   return {
     tasks: getStorageItem('tasks') || [],
     calendarEvents: getStorageItem('calendar_events') || [],
-    courses: getStorageItem('planrova_academic_courses') || [],
-    flashcards: getStorageItem('planrova_academic_flashcards') || [],
-    budgets: getStorageItem('planrova_finance_budgets') || [],
-    recurringPayments: getStorageItem('planrova_finance_recurring') || [],
-    habits: getStorageItem('habits') || [],
-    hydrationLogs: getStorageItem('planrova_wellbeing_hydration') || []
+    courses: getStorageItem('academic_courses') || [],
+    flashcards: getStorageItem('academic_flashcards') || [],
+    budgets: getStorageItem('finance_budgets') || [],
+    recurringPayments: getStorageItem('finance_recurring_payments') || [],
+    habits: getStorageItem('user_habits') || [],
+    hydrationLogs: getStorageItem('hydration_logs') || []
   };
 }
 
@@ -377,11 +377,8 @@ function setupAIEventListeners() {
   const container = document.getElementById('ai-workspace-content');
   if (!container) return;
 
-  // Send query
-  const sendBtn = document.getElementById('ai-send-btn');
-  const inputEl = document.getElementById('ai-user-input');
-
   const handleSend = async () => {
+    const inputEl = document.getElementById('ai-user-input');
     const query = inputEl?.value?.trim();
     if (!query) return;
     inputEl.value = '';
@@ -390,7 +387,6 @@ function setupAIEventListeners() {
     const usage = getAIUsage();
     const userData = collectLocalUserData();
 
-    // Optimistically append user message
     const currentMsgs = getAIMessages(currentConversationId);
 
     const result = await processAIQuery({
@@ -417,53 +413,54 @@ function setupAIEventListeners() {
     renderAIWorkspace();
   };
 
-  sendBtn?.addEventListener('click', handleSend);
-  inputEl?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') handleSend();
-  });
-
-  // Settings Modal Controls
-  document.getElementById('ai-settings-btn')?.addEventListener('click', () => {
-    document.getElementById('ai-settings-modal')?.classList.remove('hidden');
-  });
-
-  document.getElementById('close-ai-settings-btn')?.addEventListener('click', () => {
-    document.getElementById('ai-settings-modal')?.classList.add('hidden');
-  });
-
-  document.getElementById('save-ai-settings-btn')?.addEventListener('click', () => {
-    const masterChecked = document.getElementById('ai-toggle-master')?.checked;
-    let perms = getAIPermissions();
-    perms = masterChecked ? enableAI(perms) : disableAI(perms);
-
-    const checkboxes = document.querySelectorAll('.ai-domain-checkbox');
-    checkboxes.forEach(cb => {
-      const domain = cb.getAttribute('data-domain');
-      if (domain) {
-        perms = updateDomainPermission(perms, domain, cb.checked);
-      }
-    });
-
-    saveAIPermissions(perms);
-    document.getElementById('ai-settings-modal')?.classList.add('hidden');
-    renderAIWorkspace();
-  });
-
-  // Clear History
-  document.getElementById('clear-ai-history-btn')?.addEventListener('click', () => {
-    if (confirm('Clear all AI assistant conversation history and proposals?')) {
-      clearAIHistory(currentConversationId);
-      renderAIWorkspace();
+  // Delegated keyboard handler survives renderAIWorkspace() innerHTML replacements
+  container.addEventListener('keydown', (e) => {
+    if (e.target.closest('#ai-user-input') && e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
     }
   });
 
-  // Refresh Briefing
-  document.getElementById('refresh-briefing-btn')?.addEventListener('click', () => {
-    loadBriefingAsync();
-  });
-
-  // Proposal Actions (Approve / Reject) & Insight Actions
+  // Delegated click handler survives renderAIWorkspace() innerHTML replacements
   container.addEventListener('click', async (e) => {
+    if (e.target.closest('#ai-send-btn')) {
+      handleSend();
+      return;
+    }
+    if (e.target.closest('#ai-settings-btn')) {
+      document.getElementById('ai-settings-modal')?.classList.remove('hidden');
+      return;
+    }
+    if (e.target.closest('#close-ai-settings-btn')) {
+      document.getElementById('ai-settings-modal')?.classList.add('hidden');
+      return;
+    }
+    if (e.target.closest('#save-ai-settings-btn')) {
+      const masterChecked = document.getElementById('ai-toggle-master')?.checked;
+      let perms = getAIPermissions();
+      perms = masterChecked ? enableAI(perms) : disableAI(perms);
+      document.querySelectorAll('.ai-domain-checkbox').forEach(cb => {
+        const domain = cb.getAttribute('data-domain');
+        if (domain) {
+          perms = updateDomainPermission(perms, domain, cb.checked);
+        }
+      });
+      saveAIPermissions(perms);
+      document.getElementById('ai-settings-modal')?.classList.add('hidden');
+      renderAIWorkspace();
+      return;
+    }
+    if (e.target.closest('#clear-ai-history-btn')) {
+      if (confirm('Clear all AI assistant conversation history and proposals?')) {
+        clearAIHistory(currentConversationId);
+        renderAIWorkspace();
+      }
+      return;
+    }
+    if (e.target.closest('#refresh-briefing-btn')) {
+      loadBriefingAsync();
+      return;
+    }
     const insightActionBtn = e.target.closest('.insight-action-btn');
     if (insightActionBtn) {
       const targetView = insightActionBtn.getAttribute('data-target');
@@ -486,12 +483,16 @@ function setupAIEventListeners() {
       const domainHandlers = {
         [AI_ACTION_TYPES.CREATE_TASK]: async (payload) => {
           const currentTasks = getStorageItem('tasks') || [];
+          const localToday = new Date().toLocaleDateString('en-CA');
+          const taskDate = payload.dueDate || payload.date || localToday;
           const newTask = {
             id: `task_${Date.now()}`,
             title: payload.title,
             priority: payload.priority || 'medium',
-            dueDate: payload.dueDate || new Date().toISOString().slice(0, 10),
+            date: taskDate,
+            dueDate: taskDate,
             completed: false,
+            updated_at: Date.now(),
             createdAt: new Date().toISOString()
           };
           setStorageItem('tasks', [newTask, ...currentTasks]);

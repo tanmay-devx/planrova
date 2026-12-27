@@ -732,7 +732,12 @@ class AlarmActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
+    @Volatile
+    private var isCompleting = false
+
     private fun completeAlarm() {
+        if (isCompleting) return
+        isCompleting = true
         AlarmPrefs.logEvent(this, "DISMISSED", "id=$alarmId mission=$activeMission (+20 XP)")
         AlarmPrefs.addPendingXpDelta(this, 20)
         AlarmPrefs.clearActiveAlarm(this)

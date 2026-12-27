@@ -78,11 +78,11 @@ export default function DashboardScreen() {
   const [gamification, setGamification] = useFirestoreData('gamification', { level: 1, xp: 0 });
   const [tasks, setTasks] = useFirestoreData('tasks', []);
   const [hydration, setHydration] = useFirestoreData('hydration', { water: 0, target: 2000 });
-  const [pomodoroStats, setPomodoroStats] = useFirestoreData('pomodoro_stats', { roundsToday: 0, date: new Date().toLocaleDateString('en-CA') });
+  const [pomodoroStats, setPomodoroStats, pomodoroLoading] = useFirestoreData('pomodoro_stats', { roundsToday: 0, date: new Date().toLocaleDateString('en-CA') });
   
   // New Layout & Feature states
   const [timetable] = useFirestoreData('timetable', { Monday: [], Tuesday: [], Wednesday: [], Thursday: [], Friday: [], Saturday: [], Sunday: [] });
-  const [dayRatings, setDayRatings] = useFirestoreData('day_ratings', {});
+  const [dayRatings, setDayRatings, dayRatingsLoading] = useFirestoreData('day_ratings', {});
   const [sleepLogs, setSleepLogs] = useFirestoreData('sleep_logs', []);
   const [semesterDates] = useFirestoreData('semester_dates', { start: '2026-01-01', end: '2026-06-30', examStart: '', examEnd: '' });
   const [habits] = useFirestoreData('user_habits', []);
@@ -104,6 +104,7 @@ export default function DashboardScreen() {
 
   // Night Wind-down States
   const [showWindDown, setShowWindDown] = useState(false);
+  const windDownDismissedRef = useRef(false);
   
   // Sleep log logging temp inputs
   const [sleepBedTime, setSleepBedTime] = useState('22:30');
@@ -111,10 +112,10 @@ export default function DashboardScreen() {
   const [sleepRating, setSleepRating] = useState(4);
 
   // Gamification additions
-  const [loginReward, setLoginReward] = useFirestoreData('login_rewards', { lastClaimed: '', streak: 0 });
+  const [loginReward, setLoginReward, loginLoading] = useFirestoreData('login_rewards', { lastClaimed: '', streak: 0 });
   const loginCheckedRef = useRef(false);
-  const [dailyQuestStatus, setDailyQuestStatus] = useFirestoreData('daily_quest_status', { date: '', claimed: false });
-  const [streaks, setStreaks] = useFirestoreData('streaks', {
+  const [dailyQuestStatus, setDailyQuestStatus, dailyQuestLoading] = useFirestoreData('daily_quest_status', { date: '', claimed: false });
+  const [streaks, setStreaks, streaksLoading] = useFirestoreData('streaks', {
     tasks: 0,
     focus: 0,
     hydration: 0,
@@ -147,28 +148,37 @@ export default function DashboardScreen() {
 
   useEffect(() => {
     // Load collapsed widgets
-    AsyncStorage.getItem('dashboard_collapsed_widgets').then(val => {
-      if (val) setCollapsedWidgets(JSON.parse(val));
-    });
+    AsyncStorage.getItem('dashboard_collapsed_widgets')
+      .then(val => {
+        if (!val) return;
+        try {
+          setCollapsedWidgets(JSON.parse(val));
+        } catch {}
+      })
+      .catch(() => {});
 
     // Load tooltip status
-    AsyncStorage.getItem('has_seen_tooltip_guide').then(val => {
-      if (!val) {
-        setTooltipStep(1);
-      }
-    });
+    AsyncStorage.getItem('has_seen_tooltip_guide')
+      .then(val => {
+        if (!val) {
+          setTooltipStep(1);
+        }
+      })
+      .catch(() => {});
 
     // Trigger confetti if onboarding was just completed
-    AsyncStorage.getItem('onboarding_just_completed').then(val => {
-      if (val === 'true') {
-        setTimeout(() => {
-          if (confettiRef.current) {
-            confettiRef.current.startBurst();
-          }
-        }, 1000);
-        AsyncStorage.removeItem('onboarding_just_completed');
-      }
-    });
+    AsyncStorage.getItem('onboarding_just_completed')
+      .then(val => {
+        if (val === 'true') {
+          setTimeout(() => {
+            if (confettiRef.current) {
+              confettiRef.current.startBurst();
+            }
+          }, 1000);
+          AsyncStorage.removeItem('onboarding_just_completed').catch(() => {});
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const toggleWidgetCollapse = async (id) => {
@@ -215,13 +225,15 @@ export default function DashboardScreen() {
 
   useEffect(() => {
     const checkKickoff = async () => {
-      const activeTheme = getThemeConfig();
-      if (activeTheme.themeId === 'kickoff') {
-        const dismissed = await AsyncStorage.getItem(`kickoff_dismissed_${new Date().getFullYear()}_${new Date().getMonth()}`);
-        if (!dismissed) {
-          setShowKickoffModal(true);
+      try {
+        const activeTheme = getThemeConfig();
+        if (activeTheme.themeId === 'kickoff') {
+          const dismissed = await AsyncStorage.getItem(`kickoff_dismissed_${new Date().getFullYear()}_${new Date().getMonth()}`);
+          if (!dismissed) {
+            setShowKickoffModal(true);
+          }
         }
-      }
+      } catch {}
     };
     checkKickoff();
 
@@ -241,50 +253,62 @@ export default function DashboardScreen() {
 
   // Wiggle animation loop for reorder mode
   useEffect(() => {
+    let loop = null;
     if (isEditingLayout) {
-      Animated.loop(
+      loop = Animated.loop(
         Animated.sequence([
           Animated.timing(wiggleAnim, { toValue: 1, duration: 150, useNativeDriver: true }),
           Animated.timing(wiggleAnim, { toValue: -1, duration: 150, useNativeDriver: true }),
           Animated.timing(wiggleAnim, { toValue: 0, duration: 150, useNativeDriver: true })
         ])
-      ).start();
+      );
+      loop.start();
     } else {
       wiggleAnim.setValue(0);
     }
+    return () => {
+      if (loop) loop.stop();
+    };
   }, [isEditingLayout]);
 
-  // Night wind down auto trigger on load
+  // Night wind down auto trigger on load (only after day_ratings hydrates & never re-open after dismiss)
   useEffect(() => {
+    if (dayRatingsLoading || windDownDismissedRef.current) return;
     const currentHour = new Date().getHours();
     const isWindDownTime = currentHour >= 21 || currentHour < 4;
     const ratingKey = `rating_${todayStr}`;
-    const alreadyRatedToday = dayRatings && dayRatings[ratingKey] !== undefined;
+    const alreadyRatedToday = Boolean(dayRatings && (dayRatings[ratingKey] !== undefined || dayRatings[todayStr] !== undefined));
     
     if (isWindDownTime && !alreadyRatedToday) {
       const timer = setTimeout(() => {
-        setShowWindDown(true);
+        if (!windDownDismissedRef.current) {
+          setShowWindDown(true);
+        }
       }, 1000);
       return () => clearTimeout(timer);
     }
-  }, [dayRatings]);
+  }, [dayRatings, dayRatingsLoading, todayStr]);
 
   const handleLogSleep = () => {
     try {
-      const [bHour, bMin] = sleepBedTime.split(':').map(Number);
-      const [wHour, wMin] = sleepWakeTime.split(':').map(Number);
+      const timeRegex = /^([01]?\d|2[0-3]):[0-5]\d$/;
+      if (!timeRegex.test(sleepBedTime.trim()) || !timeRegex.test(sleepWakeTime.trim())) {
+        Alert.alert('Error', 'Invalid time inputs. Use HH:MM format.');
+        return;
+      }
+      const [bHour, bMin] = sleepBedTime.trim().split(':').map(Number);
+      const [wHour, wMin] = sleepWakeTime.trim().split(':').map(Number);
       
       let bDate = new Date();
-      bDate.setHours(bHour, bMin, 0);
+      bDate.setHours(bHour, bMin, 0, 0);
       
       let wDate = new Date();
-      wDate.setDate(wDate.getDate() + 1); // next day
-      wDate.setHours(wHour, wMin, 0);
+      wDate.setHours(wHour, wMin, 0, 0);
+      if (wDate <= bDate) {
+        wDate.setDate(wDate.getDate() + 1);
+      }
       
       let diffMs = wDate - bDate;
-      if (diffMs < 0) {
-        diffMs += 86400000;
-      }
       const sleepHours = parseFloat((diffMs / 3600000).toFixed(1));
       
       const newLog = {
@@ -449,9 +473,9 @@ export default function DashboardScreen() {
     );
   };
 
-  // Daily Login Reward Check
+  // Daily Login Reward Check (wait until login_rewards hydrates so returning users don't lose streaks)
   useEffect(() => {
-    if (!loginReward) return;
+    if (loginLoading || !loginReward) return;
     if (loginReward.lastClaimed === todayStr) {
       loginCheckedRef.current = true;
       return;
@@ -478,11 +502,14 @@ export default function DashboardScreen() {
       lastClaimed: todayStr,
       streak: newStreak
     });
-  }, [loginReward]);
+  }, [loginReward, loginLoading]);
 
-  // Streak Tracker Sync on mount/data update
+  // Only count Pomodoro rounds recorded for today
+  const roundsTodayCount = pomodoroStats?.date === todayStr ? (pomodoroStats?.roundsToday || 0) : 0;
+
+  // Streak Tracker Sync on mount/data update (only after hydration)
   useEffect(() => {
-    if (!streaks || !streaks.lastUpdated) return;
+    if (streaksLoading || pomodoroLoading || !streaks || !streaks.lastUpdated) return;
 
     let streaksChanged = false;
     const newStreaks = { ...streaks };
@@ -517,7 +544,7 @@ export default function DashboardScreen() {
     };
 
     const taskGoalMet = tasks.filter(t => t.date === todayStr && t.completed).length >= 3;
-    const focusGoalMet = pomodoroStats.roundsToday >= 2;
+    const focusGoalMet = roundsTodayCount >= 2;
     const waterGoalMet = hydration.water >= 1500;
 
     checkStreak('tasks', taskGoalMet);
@@ -527,7 +554,7 @@ export default function DashboardScreen() {
     if (streaksChanged) {
       setStreaks(newStreaks);
     }
-  }, [tasks, pomodoroStats, hydration]);
+  }, [tasks, pomodoroStats, hydration, streaksLoading, pomodoroLoading]);
 
   // Daily Quest calculations
   const todayTasks = tasks.filter(t => t.date === todayStr);
@@ -537,7 +564,7 @@ export default function DashboardScreen() {
   const currentWaterAmount = hydration.water;
 
   const questWaterMet = currentWaterAmount >= questWaterGoal;
-  const questFocusMet = pomodoroStats.roundsToday >= 2;
+  const questFocusMet = roundsTodayCount >= 2;
   const questTasksMet = completedTodayTasks >= 3;
 
   const allQuestsCompleted = questWaterMet && questFocusMet && questTasksMet;
@@ -562,11 +589,11 @@ export default function DashboardScreen() {
   const handleTapFocusQuest = () => {
     Alert.alert(
       "Daily Focus Quest",
-      `Progress: ${pomodoroStats.roundsToday || 0} / 2 Pomodoro rounds.\n\nWhat would you like to do?`,
+      `Progress: ${roundsTodayCount} / 2 Pomodoro rounds.\n\nWhat would you like to do?`,
       [
         { text: "Go to Focus Timer", onPress: () => navigation.navigate('Timer') },
         { text: "Log +1 Pomodoro Round", onPress: () => {
-          const nextRounds = (pomodoroStats.roundsToday || 0) + 1;
+          const nextRounds = roundsTodayCount + 1;
           setPomodoroStats({
             ...pomodoroStats,
             roundsToday: nextRounds,
@@ -610,8 +637,9 @@ export default function DashboardScreen() {
     );
   };
 
-  // Claim Daily Quest complete reward
+  // Claim Daily Quest complete reward (only after hydration)
   useEffect(() => {
+    if (dailyQuestLoading) return;
     if (allQuestsCompleted && dailyQuestStatus.date !== todayStr) {
       awardXP(userId, gamification, 30, 'Completed all daily quests').then(setGamification);
       setDailyQuestStatus({ date: todayStr, claimed: true });
@@ -626,7 +654,7 @@ export default function DashboardScreen() {
         'Fantastic! You completed all daily study challenges. Awarded +30 XP!'
       );
     }
-  }, [allQuestsCompleted, dailyQuestStatus]);
+  }, [allQuestsCompleted, dailyQuestStatus, dailyQuestLoading]);
 
   const xpProgress = Math.min((gamification.xp / (gamification.level * 100)) * 100, 100);
 
@@ -971,7 +999,7 @@ export default function DashboardScreen() {
           <View style={styles.randomDataBox}>
             <Ionicons name="analytics" size={12} color="#C2A878" style={{ marginRight: 6 }} />
             <Text style={styles.randomDataText}>
-              Unexpected stat: You've completed {pomodoroStats.roundsToday || 3} Pomodoros today — that's {((pomodoroStats.roundsToday || 3) * 25 / 60).toFixed(1)} hours of deep study!
+              Unexpected stat: You've completed {roundsTodayCount} Pomodoros today — that's {(roundsTodayCount * 25 / 60).toFixed(1)} hours of deep study!
             </Text>
           </View>
         </View>
@@ -1202,7 +1230,7 @@ export default function DashboardScreen() {
               <View style={[styles.mockStatIconBg, { backgroundColor: 'rgba(245, 158, 11, 0.12)' }]}>
                 <Ionicons name="timer-outline" size={16} color="#F59E0B" />
               </View>
-              <Text style={styles.mockStatValue}>{pomodoroStats.roundsToday || 0}</Text>
+              <Text style={styles.mockStatValue}>{roundsTodayCount}</Text>
               <Text style={styles.mockStatLabel}>Focus</Text>
             </View>
 
@@ -1276,7 +1304,7 @@ export default function DashboardScreen() {
                   style={{ marginRight: 12 }}
                 />
                 <Text style={[styles.questText, questFocusMet && styles.questTextCompleted]}>Complete 2 Pomodoro Rounds</Text>
-                <Text style={styles.questProgressText}>{(pomodoroStats.roundsToday || 0)} / 2</Text>
+                <Text style={styles.questProgressText}>{roundsTodayCount} / 2</Text>
               </TouchableOpacity>
               <View style={styles.questSeparator} />
 
@@ -1725,7 +1753,10 @@ export default function DashboardScreen() {
       {/* Night Wind-down Overlay Modal */}
       <WindDownModal 
         visible={showWindDown}
-        onClose={() => setShowWindDown(false)}
+        onClose={() => {
+          windDownDismissedRef.current = true;
+          setShowWindDown(false);
+        }}
         tasks={tasks}
         setTasks={setTasks}
         timetable={timetable}
@@ -1781,7 +1812,12 @@ export default function DashboardScreen() {
       </Modal>
 
       {/* New semester kickoff modal */}
-      <Modal visible={showKickoffModal} transparent={true} animationType="fade">
+      <Modal
+        visible={showKickoffModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowKickoffModal(false)}
+      >
         <View style={styles.kickoffOverlay}>
           <View style={styles.kickoffCard}>
             <Ionicons name="rocket-outline" size={60} color="#10B981" style={{ marginBottom: 16 }} />
@@ -1946,16 +1982,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 12
-  },
-  questText: {
-    fontFamily: 'PlusJakartaSans_500Medium',
-    fontSize: 13,
-    color: '#F3F1EC',
-    flex: 1
-  },
-  questTextCompleted: {
-    color: '#8B92A0',
-    textDecorationLine: 'line-through'
   },
   questDivider: {
     height: 1,
@@ -2853,18 +2879,6 @@ const styles = StyleSheet.create({
   },
   
   // New styles for briefings, kickoff, weather nudges and exam modes
-  examModeBadge: {
-    backgroundColor: '#E11D48',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    marginLeft: 8
-  },
-  examModeBadgeText: {
-    fontFamily: 'PlusJakartaSans_700Bold',
-    fontSize: 9,
-    color: '#0F1115'
-  },
   weatherNudgeBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3648,5 +3662,19 @@ const styles = StyleSheet.create({
     fontFamily: 'PlusJakartaSans_600SemiBold',
     fontSize: 13,
     color: '#8B92A0',
+  },
+  collapsibleWidgetHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  glowTopRight: {
+    position: 'absolute',
+    top: -80,
+    right: -80,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
   },
 });

@@ -85,7 +85,7 @@ export default function TabNavigator() {
   const [notes, setNotes] = useFirestoreData('notes', []);
   const [habits, setHabits] = useFirestoreData('user_habits', []);
   const [brainDump, setBrainDump] = useFirestoreData('brain_dump', []);
-  const [gamification, setGamification] = useFirestoreData('gamification', { level: 1, xp: 0 });
+  const [gamification, setGamification, gamificationLoading] = useFirestoreData('gamification', { level: 1, xp: 0 });
 
   // Modal States
   const [showQuickAdd, setShowQuickAdd] = useState(false);
@@ -110,8 +110,9 @@ export default function TabNavigator() {
     }))
   ).current;
 
-  // Track global leveling state
+  // Track global leveling state only after hydration completes (avoids false Level-Up modal on launch)
   useEffect(() => {
+    if (gamificationLoading) return;
     if (gamification && gamification.level) {
       if (previousLevel !== null && gamification.level > previousLevel) {
         setShowLevelUpModal(true);
@@ -121,7 +122,7 @@ export default function TabNavigator() {
       }
       setPreviousLevel(gamification.level);
     }
-  }, [gamification]);
+  }, [gamification, gamificationLoading]);
 
   const triggerSparkles = () => {
     sparkleAnims.forEach((spark, index) => {
@@ -164,7 +165,12 @@ export default function TabNavigator() {
 
   const handleUniversalCapture = ({ type, text, date }) => {
     const now = Date.now();
-    const dateStr = date ? date.split('T')[0] : new Date().toLocaleDateString('en-CA');
+    const dateStr = (() => {
+      if (!date) return new Date().toLocaleDateString('en-CA');
+      if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+      const parsed = new Date(date);
+      return Number.isNaN(parsed.getTime()) ? new Date().toLocaleDateString('en-CA') : parsed.toLocaleDateString('en-CA');
+    })();
 
     if (type === 'expense') {
       const amtMatch = text.match(/\b\d+(?:\.\d{1,2})?\b/);

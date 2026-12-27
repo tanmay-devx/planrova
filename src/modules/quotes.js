@@ -1,4 +1,5 @@
 import { getStorageItem, setStorageItem } from '../utils/storage.js';
+import { escapeHtml } from '../utils/escapeHtml.js';
 
 const MANTRAS_KEY = 'user_mantras';
 
@@ -29,27 +30,32 @@ function displayRandomQuote(customMantras) {
 
 function setupQuoteEvents(customMantras) {
   // Refresh button
-  document.getElementById('refresh-quote-btn').addEventListener('click', () => {
+  document.getElementById('refresh-quote-btn')?.addEventListener('click', () => {
     displayRandomQuote(customMantras);
   });
   
-  // Add mantra button
-  document.getElementById('add-mantra-btn').addEventListener('click', () => {
-    const input = document.getElementById('mantra-input');
-    const newMantra = input.value.trim();
-    if (!newMantra) return;
-    
-    customMantras.push(newMantra);
-    setStorageItem(MANTRAS_KEY, customMantras);
-    input.value = '';
-    
-    renderMantrasList(customMantras);
-    displayRandomQuote(customMantras);
-  });
+  // Add mantra button (optional DOM element — may be absent in minimal dashboard layout)
+  const addBtn = document.getElementById('add-mantra-btn');
+  if (addBtn) {
+    addBtn.addEventListener('click', () => {
+      const input = document.getElementById('mantra-input');
+      if (!input) return;
+      const newMantra = input.value.trim();
+      if (!newMantra) return;
+      
+      customMantras.push(newMantra);
+      setStorageItem(MANTRAS_KEY, customMantras);
+      input.value = '';
+      
+      renderMantrasList(customMantras);
+      displayRandomQuote(customMantras);
+    });
+  }
 }
 
 function renderMantrasList(customMantras) {
   const container = document.getElementById('mantras-list');
+  if (!container) return;
   container.innerHTML = '';
   
   if (customMantras.length === 0) {
@@ -61,7 +67,7 @@ function renderMantrasList(customMantras) {
     const row = document.createElement('div');
     row.className = 'habit-row'; // Use same styling
     row.innerHTML = `
-      <span class="habit-name" style="font-style: italic;">"${mantra}"</span>
+      <span class="habit-name" style="font-style: italic;">"${escapeHtml(mantra)}"</span>
       <button class="icon-btn delete-mantra" data-idx="${index}">🗑️</button>
     `;
     container.appendChild(row);

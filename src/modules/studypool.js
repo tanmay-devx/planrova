@@ -1,4 +1,5 @@
 import { getStorageItem, setStorageItem } from '../utils/storage.js';
+import { escapeHtml } from '../utils/escapeHtml.js';
 import { db, auth } from '../db/firebase.js';
 import { 
   collection, 
@@ -292,6 +293,10 @@ async function leaveFirebaseRoom() {
 
 function listenToFirebaseRoom() {
   const usersRef = collection(db, 'studypool_users');
+  if (unsubUsers) {
+    try { unsubUsers(); } catch (e) {}
+    unsubUsers = null;
+  }
   unsubUsers = onSnapshot(usersRef, (snapshot) => {
     activeBuddies = [];
     const now = Date.now();
@@ -301,9 +306,8 @@ function listenToFirebaseRoom() {
         if (!auth.currentUser || docSnap.id !== auth.currentUser.uid) {
            activeBuddies.push({ id: docSnap.id, ...data });
         }
-      } else {
-        try { deleteDoc(doc(db, 'studypool_users', docSnap.id)); } catch(e) {}
       }
+      // Never delete other users' presence docs (blocked by firestore.rules; filter client-side instead)
     });
     renderRoom();
   });
@@ -320,6 +324,7 @@ function renderChat() {
   
   const myEmail = auth.currentUser ? auth.currentUser.email : '';
 
+  friendsList = getStorageItem('studypool_friends', []);
   allMessages.forEach(msg => {
     // In private room, only show messages from friends, yourself, or system
     if (activeRoom === 'private') {
@@ -336,7 +341,7 @@ function renderChat() {
       const isFriend = msg.userEmail && friendsList.includes(msg.userEmail.toLowerCase());
       const nameColor = isFriend ? '#4B6BFB' : '#fff';
       const badge = isFriend ? `<span style="background:#4B6BFB; color:#fff; padding:2px 4px; border-radius:4px; font-size:8px; margin-left:4px;">FRIEND</span>` : '';
-      div.innerHTML = `<strong style="color:${nameColor};">${msg.userName}${badge}:</strong> ${msg.text}`;
+      div.innerHTML = `<strong style="color:${nameColor};">${escapeHtml(msg.userName)}${badge}:</strong> ${escapeHtml(msg.text)}`;
     }
     box.appendChild(div);
   });
@@ -412,9 +417,9 @@ function renderRoom() {
       ${aura}
       <div class="studypool-member-avatar" style="font-size: 36px; filter: drop-shadow(0 4px 12px rgba(255,255,255,0.1)); animation: floatFlame 3s ease-in-out infinite alternate;">${userPlantEmoji}</div>
       <div style="text-align: center; width: 100%;">
-        <div class="studypool-member-name" style="font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${profile.name} (You)</div>
+        <div class="studypool-member-name" style="font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(profile.name)} (You)</div>
         <div class="studypool-member-status" style="font-size: 10px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; display:flex; justify-content:space-between;">
-          <span>${userStatus.includes('Focusing') ? 'Focusing' : userStatus}</span>
+          <span>${userStatus.includes('Focusing') ? 'Focusing' : escapeHtml(userStatus)}</span>
           <span style="font-weight:800; color:var(--accent);">${userProgress}%</span>
         </div>
         <div style="width:100%; height:4px; background:rgba(0,0,0,0.3); border-radius:2px; margin-top:8px; overflow:hidden; border: 1px solid rgba(255,255,255,0.05);">
@@ -462,13 +467,13 @@ function renderRoom() {
       ${botBadge}
       <div class="studypool-member-avatar" style="font-size: 36px; filter: drop-shadow(0 4px 12px rgba(255,255,255,0.1)); animation: floatFlame 3s ease-in-out infinite alternate; animation-delay: ${Math.random()}s;">${plantEmoji}</div>
       <div style="text-align: center; width: 100%;">
-        <div class="studypool-member-name" style="font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${buddy.name}</div>
+        <div class="studypool-member-name" style="font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(buddy.name)}</div>
         <div class="studypool-member-status" style="font-size: 10px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; display:flex; justify-content:space-between;">
-          <span>${buddy.status || 'Offline'}</span>
-          <span style="font-weight:800; color:var(--accent);">${buddy.progress || 0}%</span>
+          <span>${escapeHtml(buddy.status || 'Offline')}</span>
+          <span style="font-weight:800; color:var(--accent);">${Number(buddy.progress) || 0}%</span>
         </div>
         <div style="width:100%; height:4px; background:rgba(0,0,0,0.3); border-radius:2px; margin-top:8px; overflow:hidden; border: 1px solid rgba(255,255,255,0.05);">
-          <div style="width:${buddy.progress || 0}%; height:100%; background:linear-gradient(90deg, #7c9b7a, var(--accent)); border-radius:2px; transition: width 0.8s ease;"></div>
+          <div style="width:${Number(buddy.progress) || 0}%; height:100%; background:linear-gradient(90deg, #7c9b7a, var(--accent)); border-radius:2px; transition: width 0.8s ease;"></div>
         </div>
       </div>
     `;
@@ -508,8 +513,8 @@ function renderLeaderboard() {
     row.className = 'leaderboard-row';
     row.innerHTML = `
       <span class="leaderboard-rank">#${index + 1}</span>
-      <span class="leaderboard-name">${item.name}</span>
-      <span class="leaderboard-score">${item.score}</span>
+      <span class="leaderboard-name">${escapeHtml(item.name)}</span>
+      <span class="leaderboard-score">${escapeHtml(item.score)}</span>
     `;
     container.appendChild(row);
   });

@@ -71,15 +71,18 @@ export function updateTopicMastery(topics = [], topicId, newMasteryLevel, { casc
   const targetId = String(topicId);
   const now = Date.now();
 
-  // Find all descendant IDs if cascading
+  // Find all descendant IDs if cascading (visited set prevents stack overflow on cycles)
   const descendantIds = new Set();
+  const visited = new Set([targetId]);
   if (cascadeToDescendants) {
     const findDescendants = (parentId) => {
       for (const t of topics) {
         const pId = t.parentTopicId || t.parentId;
-        if (pId && String(pId) === parentId) {
-          descendantIds.add(String(t.id));
-          findDescendants(String(t.id));
+        const childId = String(t.id);
+        if (pId && String(pId) === parentId && !visited.has(childId)) {
+          visited.add(childId);
+          descendantIds.add(childId);
+          findDescendants(childId);
         }
       }
     };

@@ -8,6 +8,39 @@ import {
 } from './command-center.engine.js';
 import { ACADEMIC_STORAGE_KEYS } from '../../../shared/domain/academic/academic.types.js';
 import { addXP, logDailyActivity } from '../gamification.js';
+import { escapeHtml } from '../../utils/escapeHtml.js';
+import { calculateHabitStreaks } from '../../../shared/domain/index.js';
+
+function markHabitDoneCanonical(habitId, todayStr) {
+  const habitsList = getStorageItem('user_habits', []);
+  const logs = getStorageItem('habit_logs', {});
+
+  const hIdx = habitsList.findIndex(h => h.id === habitId);
+  if (hIdx !== -1) {
+    const h = habitsList[hIdx];
+    const dates = [...new Set([...(Array.isArray(h.completionDates) ? h.completionDates : []), ...(Array.isArray(h.logs) ? h.logs : []), ...(Array.isArray(logs[habitId]) ? logs[habitId] : [])])];
+    if (!dates.includes(todayStr)) dates.push(todayStr);
+    const { currentStreak, longestStreak } = calculateHabitStreaks(dates);
+    habitsList[hIdx] = {
+      ...h,
+      completionDates: dates,
+      logs: dates,
+      currentStreak,
+      longestStreak,
+      streak: currentStreak,
+      fire: currentStreak,
+      updatedAt: Date.now()
+    };
+    setStorageItem('user_habits', habitsList);
+  }
+
+  const byHabit = Array.isArray(logs[habitId]) ? logs[habitId] : [];
+  if (!byHabit.includes(todayStr)) {
+    byHabit.push(todayStr);
+    logs[habitId] = byHabit;
+    setStorageItem('habit_logs', logs);
+  }
+}
 
 let miniTimerInterval = null;
 let miniTimerSecondsLeft = 25 * 60;
@@ -40,7 +73,7 @@ export function renderCommandCenter() {
   const container = document.getElementById('home-command-center-view');
   if (!container) return;
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = new Date().toLocaleDateString('en-CA');
   const hour = new Date().getHours();
 
   // 1. Fetch user data from local storage
@@ -51,9 +84,9 @@ export function renderCommandCenter() {
   const hydration = getStorageItem('hydration', { water: 0, target: 2000 });
   const pomodoroStats = getStorageItem('pomodoro_stats', { roundsToday: 0 });
   const assessments = getStorageItem(ACADEMIC_STORAGE_KEYS.ASSESSMENTS, []);
-  const gamification = getStorageItem('gamification_state', { level: 1, xp: 0, streak: 0 });
+  const gamification = getStorageItem('gamification', { level: 1, xp: 0, streak: 0 });
   const expenses = getStorageItem('expenses', []);
-  const transactions = getStorageItem('planrova_finance_transactions', []);
+  const transactions = getStorageItem('finance_transactions', []);
 
   // 2. Compute metrics and analytics
   const greeting = computeGreeting(hour, profile.name);
@@ -83,9 +116,15 @@ export function renderCommandCenter() {
   });
   const weeklyDays = computeWeeklyOutlook({ tasks, baseDate: new Date() });
 
-  // Compute today's financial spending
-  const todayExpenses = [...expenses, ...transactions].filter(e => !e.deleted && (e.date === todayStr || (e.timestamp && new Date(e.timestamp).toISOString().split('T')[0] === todayStr)));
-  const todaySpend = todayExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+  // Compute today's financial spending (use canonical finance_transactions; fallback to legacy expenses only if empty)
+  const spendSource = transactions.length > 0
+    ? transactions.filter(t => t && t.type === 'expense' && !t.deleted && !t.deletedAt && !t.isRefund)
+    : expenses.filter(e => e && !e.deleted);
+  const todayExpenses = spendSource.filter(e => {
+    const dk = e.transactionDate || e.date || (e.timestamp ? new Date(e.timestamp).toLocaleDateString('en-CA') : '');
+    return dk === todayStr;
+  });
+  const todaySpend = todayExpenses.reduce((sum, e) => sum + (Number(e.amount ?? (e.amountMinor ? e.amountMinor / 100 : 0)) || 0), 0);
 
   // Format date display (e.g., Saturday, November 15, 2026)
   const dateFormatted = new Date().toLocaleDateString('en-US', {
@@ -103,7 +142,7 @@ export function renderCommandCenter() {
           ${dateFormatted} · Daily Command Center
         </div>
         <h1 style="font-size: 26px; font-weight: 800; margin: 0; color: var(--text-primary); letter-spacing: -0.02em;">
-          ${greeting}
+          ${escapeHtml(greeting)}
         </h1>
         <p style="font-size: 13px; color: var(--text-secondary); margin: 6px 0 0 0;">
           Here is your high-impact summary for today. Stay focused and execute.
@@ -201,11 +240,11 @@ export function renderCommandCenter() {
           </div>
 
           <h3 style="font-size: 18px; font-weight: 700; margin: 0 0 8px 0; color: var(--text-primary);">
-            ${nextAction.title}
+            ${escapeHtml(nextAction.title)}
           </h3>
 
           <p style="font-size: 13px; color: var(--text-secondary); margin: 0 0 16px 0; line-height: 1.45;">
-            ${nextAction.reason}
+            ${escapeHtml(nextAction.reason)}
           </p>
 
           <button id="cc-next-action-btn" class="btn-primary" data-action-type="${nextAction.actionType}" data-target-id="${nextAction.targetId || ''}" style="padding: 9px 18px; font-size: 13px; font-weight: 700; border-radius: 8px; cursor: pointer;">
@@ -236,10 +275,10 @@ export function renderCommandCenter() {
                   <input type="checkbox" class="cc-task-checkbox" data-id="${action.id}" data-type="${action.type}" style="width: 16px; height: 16px; cursor: pointer; accent-color: var(--accent);">
                   <div style="min-width: 0; flex: 1;">
                     <div style="font-size: 13px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                      ${action.title}
+                      ${escapeHtml(action.title)}
                     </div>
                     <div style="font-size: 11px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; margin-top: 2px;">
-                      <span style="padding: 1px 6px; border-radius: 4px; background: rgba(255,255,255,0.05); font-weight: 600;">${action.badge}</span>
+                      <span style="padding: 1px 6px; border-radius: 4px; background: rgba(255,255,255,0.05); font-weight: 600;">${escapeHtml(action.badge)}</span>
                       <span>·</span>
                       <span style="color: ${action.isOverdue ? '#ef4444' : 'inherit'}; font-weight: ${action.isOverdue ? '700' : '400'};">
                         ${action.isOverdue ? '⚠️ Overdue' : action.due}
@@ -346,7 +385,7 @@ export function renderCommandCenter() {
                 <div style="font-size: 11px; color: var(--text-secondary);">Today's recorded outflows</div>
               </div>
               <div style="font-size: 14px; font-weight: 800; color: ${todaySpend > 0 ? '#f59e0b' : 'var(--text-secondary)'};">
-                $${todaySpend.toFixed(2)}
+                ₹${todaySpend.toFixed(2)}
               </div>
             </div>
 
@@ -426,16 +465,10 @@ function attachCommandCenterEvents(container, tasks, habits, habitLogs, hydratio
           window.switchMainView('academic');
         }
       } else if (actionType === 'habit') {
-        const todayStr = new Date().toISOString().split('T')[0];
-        const logs = getStorageItem('habit_logs', {});
-        const todayList = logs[todayStr] || [];
-        if (!todayList.includes(targetId)) {
-          todayList.push(targetId);
-          logs[todayStr] = todayList;
-          setStorageItem('habit_logs', logs);
-          addXP(15);
-          logDailyActivity('habit', 1);
-        }
+        const todayStr = new Date().toLocaleDateString('en-CA');
+        markHabitDoneCanonical(targetId, todayStr);
+        addXP(15);
+        logDailyActivity('habit', 1);
         renderCommandCenter();
       } else if (actionType === 'task') {
         // Toggle mini timer with that task
@@ -468,16 +501,10 @@ function attachCommandCenterEvents(container, tasks, habits, habitLogs, hydratio
           logDailyActivity('task', 1);
         }
       } else if (type === 'habit') {
-        const todayStr = new Date().toISOString().split('T')[0];
-        const logs = getStorageItem('habit_logs', {});
-        const todayList = logs[todayStr] || [];
-        if (!todayList.includes(id)) {
-          todayList.push(id);
-          logs[todayStr] = todayList;
-          setStorageItem('habit_logs', logs);
-          addXP(15);
-          logDailyActivity('habit', 1);
-        }
+        const todayStr = new Date().toLocaleDateString('en-CA');
+        markHabitDoneCanonical(id, todayStr);
+        addXP(15);
+        logDailyActivity('habit', 1);
       }
 
       renderCommandCenter();

@@ -9,6 +9,8 @@ export const calculateXPProgress = (currentLevel, currentXP, amount) => {
   let level = currentLevel || 1;
   let leveledUp = false;
 
+  if (xp < 0) xp = 0;
+
   while (xp >= level * 100) {
     xp -= level * 100;
     level += 1;

@@ -22,7 +22,11 @@ function loadEnv() {
     if (!trimmed || trimmed.startsWith('#')) continue;
     const [key, ...rest] = trimmed.split('=');
     if (key && rest.length > 0) {
-      process.env[key.trim()] = rest.join('=').trim();
+      const envKey = key.trim();
+      if (!(envKey in process.env)) {
+        const rawVal = rest.join('=').trim();
+        process.env[envKey] = rawVal.replace(/^(['"])(.*)\1$/, '$2');
+      }
     }
   }
 }
@@ -87,8 +91,15 @@ export async function getGooglePublicKeys(forceRefresh = false) {
       let data = '';
       res.on('data', chunk => { data += chunk; });
       res.on('end', () => {
+        if (res.statusCode !== 200) {
+          console.warn(`[Auth] Google public keys returned HTTP ${res.statusCode}`);
+          return resolve(googlePublicKeysCache || {});
+        }
         try {
           const keys = JSON.parse(data);
+          if (!keys || typeof keys !== 'object' || Array.isArray(keys) || Object.keys(keys).length === 0) {
+            return resolve(googlePublicKeysCache || {});
+          }
           const cacheControl = res.headers['cache-control'] || '';
           const maxAgeMatch = cacheControl.match(/max-age=(\d+)/);
           const maxAgeSec = maxAgeMatch ? parseInt(maxAgeMatch[1], 10) : 21600; // default 6h
@@ -283,8 +294,13 @@ export function validateAIRequestPayload({ prompt, context } = {}) {
     return { valid: false, error: `Prompt length exceeds maximum limit (${MAX_PROMPT_LENGTH} characters)`, statusCode: 413 };
   }
 
-  if (context && typeof context === 'string' && context.length > MAX_CONTEXT_LENGTH) {
-    return { valid: false, error: `Context length exceeds maximum limit (${MAX_CONTEXT_LENGTH} characters)`, statusCode: 413 };
+  if (context !== undefined && context !== null) {
+    if (typeof context !== 'string') {
+      return { valid: false, error: 'Context must be a string', statusCode: 400 };
+    }
+    if (context.length > MAX_CONTEXT_LENGTH) {
+      return { valid: false, error: `Context length exceeds maximum limit (${MAX_CONTEXT_LENGTH} characters)`, statusCode: 413 };
+    }
   }
 
   return { valid: true };
@@ -309,13 +325,15 @@ export function checkRateLimit(ip) {
     rateLimitMap.set(ip, clientHistory);
   }
 
-  // Purge entries older than the window
+  // Purge entries older than the window (only record timestamp when request is allowed)
   const validTimestamps = clientHistory.filter(ts => now - ts < RATE_LIMIT_WINDOW_MS);
-  validTimestamps.push(now);
+  const isAllowed = validTimestamps.length < RATE_LIMIT_MAX_REQUESTS;
+  if (isAllowed) {
+    validTimestamps.push(now);
+  }
   rateLimitMap.set(ip, validTimestamps);
 
   const remaining = Math.max(0, RATE_LIMIT_MAX_REQUESTS - validTimestamps.length);
-  const isAllowed = validTimestamps.length <= RATE_LIMIT_MAX_REQUESTS;
 
   return {
     allowed: isAllowed,
@@ -325,8 +343,8 @@ export function checkRateLimit(ip) {
   };
 }
 
-// Periodic cleanup of rateLimitMap to prevent memory leaks
-setInterval(() => {
+// Periodic cleanup of rateLimitMap & userQuotaMap to prevent memory leaks
+const cleanupInterval = setInterval(() => {
   const now = Date.now();
   for (const [ip, timestamps] of rateLimitMap.entries()) {
     const valid = timestamps.filter(ts => now - ts < RATE_LIMIT_WINDOW_MS);
@@ -336,7 +354,50 @@ setInterval(() => {
       rateLimitMap.set(ip, valid);
     }
   }
+  if (typeof userQuotaMap !== 'undefined' && userQuotaMap instanceof Map) {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    for (const [uid, entry] of userQuotaMap.entries()) {
+      if (entry?.dateKey && entry.dateKey !== todayKey) {
+        userQuotaMap.delete(uid);
+      }
+    }
+  }
 }, 5 * 60 * 1000);
+if (cleanupInterval.unref) cleanupInterval.unref();
+
+// Safe UTF-8 bounded body reader (prevents OOM, multi-byte corruption & double-header crashes)
+function readBody(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
+
+    req.on('data', (chunk) => {
+      if (settled) return;
+      totalBytes += chunk.length;
+      if (totalBytes > maxBytes) {
+        settled = true;
+        req.destroy();
+        const err = new Error('Payload too large');
+        err.statusCode = 413;
+        return reject(err);
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+  });
+}
 
 // ── 3. Helper Functions ──────────────────────────────────────────────────
 function parseJSON(str) {
@@ -399,7 +460,9 @@ export const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const clientIP = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+  const clientIP = process.env.TRUST_PROXY === 'true'
+    ? (req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress || 'unknown')
+    : (req.socket.remoteAddress || 'unknown');
 
   // 1. Health Check
   if (req.method === 'GET' && (req.url === '/api/health' || req.url === '/api/ai/chat/health')) {
@@ -438,7 +501,26 @@ export const server = http.createServer(async (req, res) => {
     // Identity is strictly derived from verified token (never from client body)
     const verifiedUserId = authResult.userId;
 
-    // 2. Server-Side User Quota Check
+    let rawBody;
+    try {
+      rawBody = await readBody(req, 64 * 1024);
+    } catch (err) {
+      const code = err?.statusCode === 413 ? 413 : 400;
+      return sendJSON(res, code, { error: code === 413 ? 'AI request body exceeds 64KB limit' : 'Failed reading request body' }, rateLimitHeaders);
+    }
+
+    const parsed = parseJSON(rawBody);
+    if (!parsed) {
+      return sendJSON(res, 400, { error: 'Invalid JSON request body' }, rateLimitHeaders);
+    }
+
+    // 2. Payload and Length Validation (before charging user quota)
+    const payloadCheck = validateAIRequestPayload({ prompt: parsed.prompt, context: parsed.context });
+    if (!payloadCheck.valid) {
+      return sendJSON(res, payloadCheck.statusCode || 400, { error: payloadCheck.error }, rateLimitHeaders);
+    }
+
+    // 3. Server-Side User Quota Check
     const userLimit = checkUserRateLimit(verifiedUserId);
     const userLimitHeaders = {
       ...rateLimitHeaders,
@@ -458,50 +540,40 @@ export const server = http.createServer(async (req, res) => {
       }, userLimitHeaders);
     }
 
-    let rawBody = '';
-    req.on('data', chunk => { rawBody += chunk; });
-    req.on('end', async () => {
-      const parsed = parseJSON(rawBody);
-      if (!parsed) {
-        return sendJSON(res, 400, { error: 'Invalid JSON request body' }, userLimitHeaders);
-      }
-
-      // 3. Payload and Length Validation
-      const payloadCheck = validateAIRequestPayload({ prompt: parsed.prompt, context: parsed.context });
-      if (!payloadCheck.valid) {
-        return sendJSON(res, payloadCheck.statusCode || 400, { error: payloadCheck.error }, userLimitHeaders);
-      }
-
-      try {
-        const groqRes = await groqRequest({
-          model: 'llama-3.1-8b-instant',
-          messages: [
-            {
-              role: 'system',
-              content: `You are Planrova AI, a privacy-first assistant for the Planrova Personal Life OS.
+    try {
+      const groqRes = await groqRequest({
+        model: 'llama-3.1-8b-instant',
+        messages: [
+          {
+            role: 'system',
+            content: `You are Planrova AI, a privacy-first assistant for the Planrova Personal Life OS.
 Respond helpfully, clearly, and concisely. Use ONLY the user's provided context when answering factual questions.
 Never give speculative medical, psychological, or financial investment advice.
 If the user asks to create or schedule a task, suggest it clearly.`
-            },
-            ...(parsed.context ? [{ role: 'user', content: `[Authorized Context]:\n${parsed.context}` }] : []),
-            { role: 'user', content: parsed.prompt }
-          ],
-          temperature: 0.3,
-          max_tokens: 800
-        });
+          },
+          ...(parsed.context ? [{ role: 'user', content: `[Authorized Context]:\n${parsed.context}` }] : []),
+          { role: 'user', content: parsed.prompt }
+        ],
+        temperature: 0.3,
+        max_tokens: 800
+      });
 
-        const data = parseJSON(groqRes.body);
-        const reply = data?.choices?.[0]?.message?.content || 'Unable to generate response.';
-
-        return sendJSON(res, 200, {
-          text: reply,
-          suggestedProposals: []
+      const data = parseJSON(groqRes.body);
+      if (groqRes.status < 200 || groqRes.status >= 300) {
+        return sendJSON(res, groqRes.status >= 500 ? 502 : groqRes.status, {
+          error: data?.error?.message || 'AI upstream error'
         }, userLimitHeaders);
-      } catch (err) {
-        return sendJSON(res, 502, { error: `AI upstream error: ${err.message}` }, userLimitHeaders);
       }
-    });
-    return;
+
+      const reply = data?.choices?.[0]?.message?.content || 'Unable to generate response.';
+
+      return sendJSON(res, 200, {
+        text: reply,
+        suggestedProposals: []
+      }, userLimitHeaders);
+    } catch (err) {
+      return sendJSON(res, 502, { error: `AI upstream error: ${err.message}` }, userLimitHeaders);
+    }
   }
 
   // 2. OCR Vision Proxy Endpoint
@@ -532,6 +604,27 @@ If the user asks to create or schedule a task, suggest it clearly.`
     // Identity is strictly derived from verified token (never from client body)
     const verifiedUserId = authResult.userId;
 
+    let rawBody;
+    try {
+      rawBody = await readBody(req, MAX_BODY_SIZE);
+    } catch (err) {
+      if (res.writableEnded || res.headersSent) return;
+      const code = err?.statusCode === 413 ? 413 : 400;
+      return sendJSON(res, code, { error: code === 413 ? 'Payload size exceeds 15MB limit' : 'Failed reading request body' }, rateLimitHeaders);
+    }
+
+    if (res.writableEnded || res.headersSent) return;
+
+    const parsed = parseJSON(rawBody);
+    if (!parsed || !parsed.payload || typeof parsed.payload !== 'object') {
+      return sendJSON(res, 400, { error: 'Invalid or missing "payload" in request body' }, rateLimitHeaders);
+    }
+
+    // Payload validation & strict allowlisting (before charging user quota)
+    if (!Array.isArray(parsed.payload.messages) || parsed.payload.messages.length === 0) {
+      return sendJSON(res, 400, { error: 'Payload must contain a non-empty "messages" array' }, rateLimitHeaders);
+    }
+
     // 3. Server-Side User Quota Check (Per-User Protection)
     const userLimit = checkUserRateLimit(verifiedUserId);
     const userLimitHeaders = {
@@ -552,42 +645,41 @@ If the user asks to create or schedule a task, suggest it clearly.`
       }, userLimitHeaders);
     }
 
-    let rawBody = '';
-    let bodyLength = 0;
+    const ALLOWED_OCR_MODELS = new Set([
+      'meta-llama/llama-4-scout-17b-16e-instruct',
+      'meta-llama/llama-4-maverick-17b-128e-instruct',
+      'llama-3.2-11b-vision-preview',
+      'llama-3.2-90b-vision-preview'
+    ]);
+    const requestedModel = typeof parsed.payload.model === 'string' && ALLOWED_OCR_MODELS.has(parsed.payload.model)
+      ? parsed.payload.model
+      : 'meta-llama/llama-4-scout-17b-16e-instruct';
+    const rawMaxTokens = Number(parsed.payload.max_tokens);
+    const safeMaxTokens = Number.isFinite(rawMaxTokens) && rawMaxTokens > 0
+      ? Math.min(Math.floor(rawMaxTokens), 4096)
+      : 1200;
+    const rawTemp = Number(parsed.payload.temperature);
+    const safeTemp = Number.isFinite(rawTemp) ? Math.max(0, Math.min(rawTemp, 1)) : 0.1;
 
-    req.on('data', (chunk) => {
-      bodyLength += chunk.length;
-      if (bodyLength > MAX_BODY_SIZE) {
-        req.destroy();
-        return sendJSON(res, 413, { error: 'Payload size exceeds 15MB limit' }, userLimitHeaders);
-      }
-      rawBody += chunk;
-    });
+    const safePayload = {
+      model: requestedModel,
+      messages: parsed.payload.messages.slice(0, 6),
+      temperature: safeTemp,
+      max_tokens: safeMaxTokens,
+      stream: false,
+      n: 1
+    };
 
-    req.on('end', async () => {
-      if (res.writableEnded) return;
-
-      const parsed = parseJSON(rawBody);
-      if (!parsed || !parsed.payload || typeof parsed.payload !== 'object') {
-        return sendJSON(res, 400, { error: 'Invalid or missing "payload" in request body' }, userLimitHeaders);
-      }
-
-      // Payload validation
-      if (!Array.isArray(parsed.payload.messages) || parsed.payload.messages.length === 0) {
-        return sendJSON(res, 400, { error: 'Payload must contain a non-empty "messages" array' }, userLimitHeaders);
-      }
-
-      try {
-        console.log(`[OCR Proxy] Processing ${parsed.type || 'scan'} request for user ${verifiedUserId} (IP: ${clientIP})...`);
-        const result = await groqRequest(parsed.payload);
-        const parsedResult = parseJSON(result.body);
-        console.log(`[OCR Proxy] Upstream status: ${result.status} for user ${verifiedUserId}`);
-        sendJSON(res, result.status, parsedResult || { raw: result.body }, userLimitHeaders);
-      } catch (err) {
-        console.error('[OCR Proxy] Upstream request failed:', err.message);
-        sendJSON(res, 502, { error: 'Upstream OCR service failure: ' + err.message }, userLimitHeaders);
-      }
-    });
+    try {
+      console.log(`[OCR Proxy] Processing ${parsed.type || 'scan'} request for user ${verifiedUserId} (IP: ${clientIP})...`);
+      const result = await groqRequest(safePayload);
+      const parsedResult = parseJSON(result.body);
+      console.log(`[OCR Proxy] Upstream status: ${result.status} for user ${verifiedUserId}`);
+      sendJSON(res, result.status, parsedResult || { raw: result.body }, userLimitHeaders);
+    } catch (err) {
+      console.error('[OCR Proxy] Upstream request failed:', err.message);
+      sendJSON(res, 502, { error: 'Upstream OCR service failure: ' + err.message }, userLimitHeaders);
+    }
 
     return;
   }

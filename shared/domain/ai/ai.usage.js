@@ -5,8 +5,26 @@
 
 import { normalizeAIUsageRecord } from './ai.schemas.js';
 
-export function checkUsageLimit(currentUsageRecord, permissions) {
-  const usage = normalizeAIUsageRecord(currentUsageRecord);
+function getTodayKey() {
+  return new Date().toLocaleDateString('en-CA');
+}
+
+function normalizeForToday(currentUsageRecord, userId = 'local') {
+  const todayKey = getTodayKey();
+  const usage = normalizeAIUsageRecord(currentUsageRecord, userId);
+  if (usage.dateKey !== todayKey) {
+    return {
+      ...usage,
+      dateKey: todayKey,
+      requestCount: 0,
+      totalTokensEstimated: 0
+    };
+  }
+  return usage;
+}
+
+export function checkUsageLimit(currentUsageRecord, permissions, userId = 'local') {
+  const usage = normalizeForToday(currentUsageRecord, userId);
   const dailyLimit = permissions?.dailyRequestLimit || 30;
 
   const isAllowed = usage.requestCount < dailyLimit;
@@ -19,8 +37,8 @@ export function checkUsageLimit(currentUsageRecord, permissions) {
   };
 }
 
-export function recordUsageAttempt(currentUsageRecord, estimatedTokens = 150) {
-  const usage = normalizeAIUsageRecord(currentUsageRecord);
+export function recordUsageAttempt(currentUsageRecord, estimatedTokens = 150, userId = 'local') {
+  const usage = normalizeForToday(currentUsageRecord, userId);
   return {
     ...usage,
     requestCount: usage.requestCount + 1,

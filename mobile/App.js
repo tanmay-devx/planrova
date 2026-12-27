@@ -54,6 +54,7 @@ export default function App() {
 
   const mainAppEntranceAnim = useRef(new Animated.Value(0)).current;
   const hasAnimatedEntranceRef = useRef(false);
+  const pendingNotificationNavRef = useRef(null);
 
   // Listen to Auth State — instant AsyncStorage-first check so returning users go straight to Home
   useEffect(() => {
@@ -142,14 +143,26 @@ export default function App() {
     };
   }, []);
 
-  // Notifications listener
+  // Notifications listener (handles both warm taps and cold-start notification launch)
   useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener(async (response) => {
+    const navigateFromNotification = (response) => {
       const data = response?.notification?.request?.content?.data;
-      if (data && data.screen && navigationRef.isReady()) {
-        navigationRef.navigate(data.screen, data.params || {});
+      if (data && data.screen) {
+        if (navigationRef.isReady()) {
+          navigationRef.navigate(data.screen, data.params || {});
+        } else {
+          pendingNotificationNavRef.current = { screen: data.screen, params: data.params || {} };
+        }
       }
-    });
+    };
+
+    Notifications.getLastNotificationResponseAsync()
+      .then((response) => {
+        if (response) navigateFromNotification(response);
+      })
+      .catch(() => {});
+
+    const sub = Notifications.addNotificationResponseReceivedListener(navigateFromNotification);
 
     return () => sub.remove();
   }, []);
@@ -213,7 +226,17 @@ export default function App() {
     <SafeAreaProvider>
       <View style={styles.appContainer}>
         <Animated.View style={[styles.appWrapper, { opacity: mainAppEntranceAnim }]}>
-          <NavigationContainer ref={navigationRef} theme={CustomTheme}>
+          <NavigationContainer
+            ref={navigationRef}
+            theme={CustomTheme}
+            onReady={() => {
+              const pending = pendingNotificationNavRef.current;
+              if (pending && navigationRef.isReady()) {
+                pendingNotificationNavRef.current = null;
+                navigationRef.navigate(pending.screen, pending.params || {});
+              }
+            }}
+          >
             <StatusBar barStyle="light-content" backgroundColor={COLORS.bg} />
             <RootNavigator />
           </NavigationContainer>

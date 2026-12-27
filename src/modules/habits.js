@@ -1,4 +1,5 @@
 import { getStorageItem, setStorageItem } from '../utils/storage.js';
+import { escapeHtml } from '../utils/escapeHtml.js';
 import { addXP, logDailyActivity } from './gamification.js';
 import { addCoins } from './shop.js';
 import { 
@@ -9,6 +10,10 @@ import {
 
 const HABITS_KEY = 'user_habits';
 const HABIT_LOG_KEY = 'habit_logs'; // Logs completed habit dates: { habitId: ['YYYY-MM-DD', ...] }
+
+let habitsEventsInitialized = false;
+let currentHabitsRef = [];
+let currentLogsRef = {};
 
 const defaultHabits = [
   { id: 'h1', name: 'Drink 3L Water', streak: 4 },
@@ -23,9 +28,11 @@ export function initHabits() {
   
   // Canonical migration: reconcile historical dates from all sources into completionDates
   const habits = migrateHabitsToCanonical(rawHabits, logs);
+  currentHabitsRef = habits;
+  currentLogsRef = logs;
   
   renderHabitsList(habits, logs);
-  setupHabitsEvents(habits, logs);
+  setupHabitsEvents();
 }
 
 function renderHabitsList(habits, logs) {
@@ -50,7 +57,7 @@ function renderHabitsList(habits, logs) {
     row.innerHTML = `
       <div class="habit-name-wrap">
         <div class="habit-checkbox ${isCompletedToday ? 'checked' : ''}" data-id="${habit.id}"></div>
-        <span class="habit-name">${habit.name}</span>
+        <span class="habit-name">${escapeHtml(habit.name)}</span>
       </div>
       <div class="habit-streak" title="Streak active" style="display:flex; align-items:center; gap:2px; font-size:11px; color:var(--text-secondary);">
         <svg class="streak-svg" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" style="display:inline-block; vertical-align:middle; color:#f97316;"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 3z"/></svg> ${currentStreak}
@@ -117,22 +124,27 @@ function renderHabitsList(habits, logs) {
   });
 }
 
-function setupHabitsEvents(habits, logs) {
+function setupHabitsEvents() {
+  if (habitsEventsInitialized) return;
+  habitsEventsInitialized = true;
+
   const addBtn = document.getElementById('add-habit-btn');
   
-  addBtn.addEventListener('click', () => {
-    const name = prompt("Enter habit name:");
-    if (!name || !name.trim()) return;
-    
-    const newHabit = normalizeHabit({
-      name: name.trim(),
-      icon: 'sparkles'
+  if (addBtn) {
+    addBtn.addEventListener('click', () => {
+      const name = prompt("Enter habit name:");
+      if (!name || !name.trim()) return;
+      
+      const newHabit = normalizeHabit({
+        name: name.trim(),
+        icon: 'sparkles'
+      });
+      
+      currentHabitsRef.push(newHabit);
+      setStorageItem(HABITS_KEY, currentHabitsRef);
+      initHabits();
     });
-    
-    habits.push(newHabit);
-    setStorageItem(HABITS_KEY, habits);
-    initHabits();
-  });
+  }
   
   // Heatmap trigger
   const heatmapBtn = document.getElementById('show-heatmap-btn');
@@ -142,7 +154,7 @@ function setupHabitsEvents(habits, logs) {
   if (heatmapBtn && modalOverlay) {
     heatmapBtn.addEventListener('click', () => {
       modalOverlay.classList.remove('hidden');
-      renderHeatmap(logs);
+      renderHeatmap(currentLogsRef);
     });
   }
   

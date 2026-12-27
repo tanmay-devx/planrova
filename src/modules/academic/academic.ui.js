@@ -34,6 +34,7 @@ import {
 
 import { openGpaSimulatorModal } from './gpa.ui.js';
 import { openFlashcardReviewPlayer } from './flashcard.ui.js';
+import { escapeHtml } from '../../utils/escapeHtml.js';
 
 export function initAcademicWorkspace() {
   const container = document.getElementById('academic-workspace-view');
@@ -85,7 +86,7 @@ export function renderAcademicWorkspace() {
           <div style="display:flex; align-items:center; gap: 12px;">
             <h1 style="font-size: 24px; font-weight: 800; margin: 0; color: #C2A878;">Academic Workspace</h1>
             <span style="font-size: 11px; text-transform: uppercase; font-weight: 700; padding: 4px 10px; border-radius: 20px; background: rgba(194, 168, 120, 0.15); color: #C2A878; border: 1px solid rgba(194, 168, 120, 0.3);">
-              ${activeSemester ? activeSemester.name : 'No Semester'}
+              ${activeSemester ? escapeHtml(activeSemester.name) : 'No Semester'}
             </span>
           </div>
           <p style="font-size: 13px; color: var(--text-secondary, #a8a29e); margin: 4px 0 0 0;">
@@ -157,8 +158,8 @@ export function renderAcademicWorkspace() {
                 ${dashboard.upcomingExams.slice(0, 3).map(exam => `
                   <div style="display:flex; justify-content:space-between; align-items:center; background: rgba(0,0,0,0.2); padding: 10px 14px; border-radius: 10px;">
                     <div>
-                      <div style="font-weight: 700; font-size: 13px;">${exam.title}</div>
-                      <div style="font-size: 11px; color: #a8a29e;">${exam.courseName} (${exam.courseCode})</div>
+                      <div style="font-weight: 700; font-size: 13px;">${escapeHtml(exam.title)}</div>
+                      <div style="font-size: 11px; color: #a8a29e;">${escapeHtml(exam.courseName)} (${escapeHtml(exam.courseCode)})</div>
                     </div>
                     <div style="text-align:right;">
                       <span style="font-size: 14px; font-weight: 800; color: ${exam.daysRemaining <= 3 ? '#ef4444' : '#f59e0b'};">
@@ -183,10 +184,10 @@ export function renderAcademicWorkspace() {
                 ${dashboard.weakTopics.slice(0, 3).map(wt => `
                   <div style="background: rgba(0,0,0,0.2); padding: 10px 14px; border-radius: 10px;">
                     <div style="display:flex; justify-content:space-between; align-items:center;">
-                      <div style="font-weight: 700; font-size: 13px;">${wt.topicTitle}</div>
-                      <span style="font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: rgba(239, 68, 68, 0.2); color: #ef4444;">${wt.severity}</span>
+                      <div style="font-weight: 700; font-size: 13px;">${escapeHtml(wt.topicTitle)}</div>
+                      <span style="font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: rgba(239, 68, 68, 0.2); color: #ef4444;">${escapeHtml(wt.severity)}</span>
                     </div>
-                    <div style="font-size: 11px; color: #f87171; margin-top: 2px;">${wt.reason}</div>
+                    <div style="font-size: 11px; color: #f87171; margin-top: 2px;">${escapeHtml(wt.reason)}</div>
                   </div>
                 `).join('')}
               </div>
@@ -234,9 +235,9 @@ export function renderAcademicWorkspace() {
   });
 
   container.querySelector('#academic-review-cards-btn')?.addEventListener('click', () => {
-    const due = dashboard.flashcardsSummary.totalDue > 0
-      ? flashcards.filter(f => f && !f.deleted)
-      : flashcards;
+    const due = flashcards.filter(
+      f => f && !f.deleted && (!f.nextReviewDate || f.nextReviewDate <= todayStr)
+    );
     openFlashcardReviewPlayer({
       flashcards: due,
       deckTitle: 'Daily Leitner Review',
@@ -304,10 +305,10 @@ function renderCourseCard(course, topics, assessments, assignments) {
         <div style="display:flex; justify-content:space-between; align-items:flex-start;">
           <div>
             <span style="font-size: 11px; font-weight: 700; color: ${course.color || '#C2A878'}; text-transform:uppercase; letter-spacing:0.05em;">
-              ${course.courseCode || 'COURSE'} • ${course.credits} Credits
+              ${escapeHtml(course.courseCode || 'COURSE')} • ${course.credits} Credits
             </span>
             <h3 style="font-size: 17px; font-weight: 700; color: #fff; margin: 4px 0 0 0;">
-              ${course.name || course.title}
+              ${escapeHtml(course.name || course.title)}
             </h3>
           </div>
           <div style="text-align:right;">
@@ -345,7 +346,7 @@ function renderCourseCard(course, topics, assessments, assignments) {
                   <button class="topic-check-btn" data-topic-id="${t.id}" data-completed="${Boolean(t.completed)}" style="background:none; border:none; cursor:pointer; font-size:12px; padding:0;">
                     ${t.completed ? '✅' : '⚪'}
                   </button>
-                  <span style="color: ${t.completed ? '#a8a29e' : '#fff'}; ${t.completed ? 'text-decoration: line-through;' : ''}">${t.title}</span>
+                  <span style="color: ${t.completed ? '#a8a29e' : '#fff'}; ${t.completed ? 'text-decoration: line-through;' : ''}">${escapeHtml(t.title)}</span>
                 </div>
                 <span style="font-size: 10px; color: #a8a29e;">${t.estimatedMinutes || 45}m</span>
               </div>
