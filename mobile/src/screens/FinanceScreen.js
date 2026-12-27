@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Modal, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
 import { COLORS, FONTS } from '../theme';
 import { AnimatedProgressBar, FadeInView } from '../components/Motion';

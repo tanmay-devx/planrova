@@ -102,15 +102,24 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            def uploadStore = findProperty('PLANROVA_UPLOAD_STORE_FILE') ?: System.getenv('PLANROVA_UPLOAD_STORE_FILE')
+            if (uploadStore) {
+                storeFile file(uploadStore)
+                storePassword (findProperty('PLANROVA_UPLOAD_STORE_PASSWORD') ?: System.getenv('PLANROVA_UPLOAD_STORE_PASSWORD'))
+                keyAlias (findProperty('PLANROVA_UPLOAD_KEY_ALIAS') ?: System.getenv('PLANROVA_UPLOAD_KEY_ALIAS'))
+                keyPassword (findProperty('PLANROVA_UPLOAD_KEY_PASSWORD') ?: System.getenv('PLANROVA_UPLOAD_KEY_PASSWORD'))
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Uses release keystore when PLANROVA_UPLOAD_STORE_FILE is provided (or EAS managed signing).
+            // Falls back to debug signing only for local unsigned test builds.
+            signingConfig ((findProperty('PLANROVA_UPLOAD_STORE_FILE') ?: System.getenv('PLANROVA_UPLOAD_STORE_FILE')) ? signingConfigs.release : signingConfigs.debug)
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds

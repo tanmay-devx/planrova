@@ -12,7 +12,7 @@ import {
   Alert
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -20,7 +20,7 @@ import { showToast } from '../utils/toast';
 
 export default function OnboardingScreen({ user, onComplete }) {
   const [obStep, setObStep] = useState(1);
-  const [obName, setObName] = useState('');
+  const [obName, setObName] = useState(user?.displayName || '');
   const [obCollege, setObCollege] = useState('');
   const [obBranch, setObBranch] = useState('');
   const [obSemester, setObSemester] = useState('');

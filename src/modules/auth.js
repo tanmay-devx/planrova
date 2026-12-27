@@ -14,13 +14,24 @@ import {
 import { startRealtimeSync, stopRealtimeSync, syncPendingChanges } from '../db/syncEngine.js';
 import { getStorageItem, setStorageItem, clearMemoryCache, setCurrentUserId, preloadCache, migrateLocalRecordsToUser } from '../utils/storage.js';
 import { localDB } from '../db/database.js';
+import { showConfirmDialog, showWebToast } from '../utils/uiFeedback.js';
 
-export function performLogout() {
+export async function performLogout() {
   if (!auth.currentUser) return;
-  if (confirm('Log out of Planrova? Your synced data stays safely in the cloud.')) {
-    signOut(auth).catch((err) => {
-      console.error('[Auth] Logout failed:', err);
-    });
+  const confirmed = await showConfirmDialog({
+    title: 'Log out of Planrova?',
+    message: 'Your synced tasks, notes, and progress stay safely in the cloud.',
+    confirmText: 'Log Out',
+    cancelText: 'Stay Signed In',
+    danger: true
+  });
+  if (!confirmed) return;
+  try {
+    await signOut(auth);
+    showWebToast('Signed out successfully.', 'info');
+  } catch (err) {
+    console.error('[Auth] Logout failed:', err);
+    showWebToast(err?.message || 'Could not sign out right now.', 'error');
   }
 }
 

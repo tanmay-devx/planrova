@@ -16,8 +16,9 @@ import {
   Modal
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { auth } from '../firebase';
+import { signOutFromGoogle } from '../utils/authHelpers';
 import { useFirestoreData } from '../hooks/useFirestoreData';
 import { getLevelTitle } from '../utils/gamification';
 import * as ImagePicker from 'expo-image-picker';
@@ -503,7 +504,7 @@ export default function ProfileScreen() {
           );
         })()}
 
-        {/* Student ID QR Modal */}
+        {/* Student ID Summary & Share Modal */}
         <Modal
           visible={showQRModal}
           transparent={true}
@@ -512,38 +513,29 @@ export default function ProfileScreen() {
         >
           <View style={styles.modalOverlay}>
             <View style={[styles.modalContent, { alignItems: 'center' }]}>
-              <Text style={styles.qrModalTitle}>Verified Student ID</Text>
-              <Text style={styles.qrModalSubtitle}>Scan code below to verify status</Text>
-              
-              {/* Beautiful Mock QR Code using Views */}
-              <View style={styles.qrContainer}>
-                {[1, 2, 3, 4, 5, 6].map(row => (
-                  <View key={row} style={styles.qrRow}>
-                    {[1, 2, 3, 4, 5, 6].map(col => {
-                      const isSquare = (row === 1 && col === 1) || (row === 1 && col === 2) || (row === 2 && col === 1) ||
-                                      (row === 5 && col === 5) || (row === 6 && col === 6) || (row === 6 && col === 5) ||
-                                      (row === 1 && col === 6) || (row === 2 && col === 5) || (row === 5 && col === 1) ||
-                                      ((row + col) % 3 === 0);
-                      return (
-                        <View 
-                          key={col} 
-                          style={[styles.qrBlock, isSquare && styles.qrBlockFilled]} 
-                        />
-                      );
-                    })}
-                  </View>
-                ))}
+              <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: 'rgba(194,168,120,0.12)', alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
+                <Ionicons name="id-card-outline" size={28} color="#C2A878" />
               </View>
+              <Text style={styles.qrModalTitle}>Student ID Summary</Text>
+              <Text style={styles.qrModalSubtitle}>Share your Planrova student profile card</Text>
 
               <View style={styles.qrDetails}>
                 <Text style={styles.qrDetailsText}><Text style={{ fontWeight: 'bold', color: '#C2A878' }}>Name:</Text> {profile.name}</Text>
                 <Text style={styles.qrDetailsText}><Text style={{ fontWeight: 'bold', color: '#C2A878' }}>College:</Text> {profile.college}</Text>
                 <Text style={styles.qrDetailsText}><Text style={{ fontWeight: 'bold', color: '#C2A878' }}>Branch:</Text> {profile.branch}</Text>
+                <Text style={styles.qrDetailsText}><Text style={{ fontWeight: 'bold', color: '#C2A878' }}>Semester:</Text> {profile.semester || 'Not Set'}</Text>
                 <Text style={styles.qrDetailsText}><Text style={{ fontWeight: 'bold', color: '#C2A878' }}>Level:</Text> LVL {gamification.level}</Text>
               </View>
 
+              <TouchableOpacity
+                style={[styles.qrCloseBtn, { backgroundColor: '#C2A878', marginBottom: 8, width: '100%', alignItems: 'center' }]}
+                onPress={handleShareIDCard}
+              >
+                <Text style={[styles.qrCloseBtnText, { color: '#0F1115', fontWeight: '700' }]}>Share Student ID</Text>
+              </TouchableOpacity>
+
               <TouchableOpacity 
-                style={styles.qrCloseBtn} 
+                style={[styles.qrCloseBtn, { width: '100%', alignItems: 'center' }]} 
                 onPress={() => setShowQRModal(false)}
               >
                 <Text style={styles.qrCloseBtnText}>Done</Text>
@@ -675,6 +667,7 @@ export default function ProfileScreen() {
                   style: 'destructive',
                   onPress: async () => {
                     try {
+                      await signOutFromGoogle();
                       await auth.signOut();
                     } catch (e) {
                       Alert.alert('Sign Out Error', e?.message || 'Could not sign out right now.');

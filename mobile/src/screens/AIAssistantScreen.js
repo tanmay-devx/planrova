@@ -18,11 +18,12 @@ import {
   ActivityIndicator
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
 import { showToast } from '../utils/toast';
 import { COLORS, FONTS } from '../theme';
 import {
+  BackendAIProxyProvider,
   MockAIProvider,
   processAIQuery,
   approveAndExecuteProposal,
@@ -35,6 +36,7 @@ import {
   updateDomainPermission,
   normalizeAIPermissions
 } from '../../../shared/domain/ai';
+import { CLOUD_PROXY_URL, getAuthToken } from '../config/api';
 
 export default function AIAssistantScreen({ navigation }) {
   const [permissions, setPermissions] = useFirestoreData('ai_permissions', normalizeAIPermissions());
@@ -48,7 +50,11 @@ export default function AIAssistantScreen({ navigation }) {
   const scrollViewRef = useRef(null);
   const isEnabled = Boolean(permissions?.enabled);
 
-  const mockProvider = useMemo(() => new MockAIProvider(), []);
+  const aiProvider = useMemo(() => new BackendAIProxyProvider({
+    proxyUrl: `${CLOUD_PROXY_URL.replace(/\/$/, '')}/api/ai/chat`,
+    fallbackProvider: new MockAIProvider(),
+    getAuthToken
+  }), []);
 
   const handleSend = async () => {
     if (!inputQuery.trim() || isSending) return;
@@ -62,7 +68,7 @@ export default function AIAssistantScreen({ navigation }) {
         query,
         permissions,
         userData,
-        provider: mockProvider
+        provider: aiProvider
       });
 
       setMessages([...messages, result.userMessage, result.assistantMessage]);

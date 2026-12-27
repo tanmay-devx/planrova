@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch, TextInput, Modal, Platform, StatusBar, Animated, Dimensions, Vibration, RefreshControl, Easing, Image } from 'react-native';
 import { useFirestoreData } from '../hooks/useFirestoreData';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { auth } from '../firebase';
 import { calculateXPProgress } from '../utils/gamification';
 import { awardXP } from '../utils/xpManager';

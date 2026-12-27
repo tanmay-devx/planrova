@@ -5,15 +5,14 @@ import {
   StatusBar,
   Image,
   Animated,
-  Easing
+  Easing,
+  AppState
 } from 'react-native';
-import {
-  useFonts,
-  PlusJakartaSans_400Regular,
-  PlusJakartaSans_500Medium,
-  PlusJakartaSans_600SemiBold,
-  PlusJakartaSans_700Bold
-} from '@expo-google-fonts/plus-jakarta-sans';
+import { useFonts } from 'expo-font';
+import { PlusJakartaSans_400Regular } from '@expo-google-fonts/plus-jakarta-sans/400Regular';
+import { PlusJakartaSans_500Medium } from '@expo-google-fonts/plus-jakarta-sans/500Medium';
+import { PlusJakartaSans_600SemiBold } from '@expo-google-fonts/plus-jakarta-sans/600SemiBold';
+import { PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans/700Bold';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -22,11 +21,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
 import { auth, db } from './src/firebase';
+import { registerUserInDirectory } from './src/utils/authHelpers';
+import { flushPendingSyncQueue } from './src/hooks/useFirestoreData';
 import RootNavigator from './src/navigation/RootNavigator';
 import { navigationRef } from './src/navigation/navigationRef';
 import AuthScreen from './src/screens/AuthScreen';
 import OnboardingScreen from './src/screens/OnboardingScreen';
 import ToastHost from './src/components/ToastHost';
+import ErrorBoundary from './src/components/ErrorBoundary';
 import { COLORS } from './src/theme';
 
 const CustomTheme = {
@@ -72,6 +74,7 @@ export default function App() {
       }
 
       setUser(currentUser);
+      registerUserInDirectory(currentUser).catch(() => {});
       const uid = currentUser.uid;
       let resolvedLocally = false;
 
@@ -87,7 +90,7 @@ export default function App() {
           resolvedLocally = true;
         } else if (cachedProfile) {
           const parsed = JSON.parse(cachedProfile);
-          if (parsed && (parsed.onboarded || parsed.name)) {
+          if (parsed && (parsed.onboarded === true || (parsed.onboarded === undefined && Boolean(parsed.name)))) {
             setOnboardingRequired(false);
             AsyncStorage.setItem(getOnboardedFlagKey(uid), 'true').catch(() => {});
             resolvedLocally = true;
@@ -113,7 +116,7 @@ export default function App() {
           if (parsed) {
             AsyncStorage.setItem(getProfileCacheKey(uid), JSON.stringify(parsed)).catch(() => {});
           }
-          const isDone = Boolean(parsed && (parsed.onboarded || parsed.name));
+          const isDone = Boolean(parsed && (parsed.onboarded === true || (parsed.onboarded === undefined && Boolean(parsed.name))));
           if (isDone) {
             AsyncStorage.setItem(getOnboardedFlagKey(uid), 'true').catch(() => {});
           }
@@ -141,6 +144,16 @@ export default function App() {
       active = false;
       unsubscribe();
     };
+  }, []);
+
+  // Automatically flush queued offline edits whenever the app returns to foreground
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && auth.currentUser?.uid) {
+        flushPendingSyncQueue(auth.currentUser.uid).catch(() => {});
+      }
+    });
+    return () => sub.remove();
   }, []);
 
   // Notifications listener (handles both warm taps and cold-start notification launch)
@@ -238,7 +251,9 @@ export default function App() {
             }}
           >
             <StatusBar barStyle="light-content" backgroundColor={COLORS.bg} />
-            <RootNavigator />
+            <ErrorBoundary>
+              <RootNavigator />
+            </ErrorBoundary>
           </NavigationContainer>
         </Animated.View>
         <ToastHost />

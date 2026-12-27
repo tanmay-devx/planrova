@@ -64,10 +64,11 @@ export function renderPinnedNoteInsideColumn(columnEl, dateStr) {
     pCard.style.background = 'rgba(167, 139, 250, 0.04)';
     pCard.style.cursor = 'pointer';
     
-    // Preview text (strip html tags)
-    const temp = document.createElement('div');
-    temp.innerHTML = note.content || "";
-    const txt = temp.textContent || temp.innerText || "";
+    // Preview text (strip html tags safely without invoking innerHTML on untrusted content)
+    const rawContent = String(note.content || '');
+    const txt = typeof DOMParser !== 'undefined'
+      ? (new DOMParser().parseFromString(rawContent, 'text/html').body.textContent || '')
+      : rawContent.replace(/<[^>]*>/g, '');
     const cleanText = stripMarkdown(txt);
     const preview = cleanText.length > 60 ? cleanText.slice(0, 60) + "..." : cleanText;
     
@@ -81,11 +82,11 @@ export function renderPinnedNoteInsideColumn(columnEl, dateStr) {
     pCard.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <span style="font-weight:700; font-size:11px; color:#a78bfa; display:inline-flex; align-items:center; gap:4px;">
-          <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" style="transform: rotate(45deg); display:inline-block;"><line x1="18" y1="8" x2="22" y2="12"/><line x1="12" y1="2" x2="22" y2="12"/><path d="M12 2 2 12c.5 1.5 1.5 2.5 3 2.5L12 12l2.5 2.5-3.5 3.5 1 1c1.5.5 3 0 4-1l3.5-3.5 1.5 1.5-1.5-1.5z"/></svg> NOTE: ${title}
+          <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" style="transform: rotate(45deg); display:inline-block;"><line x1="18" y1="8" x2="22" y2="12"/><line x1="12" y1="2" x2="22" y2="12"/><path d="M12 2 2 12c.5 1.5 1.5 2.5 3 2.5L12 12l2.5 2.5-3.5 3.5 1 1c1.5.5 3 0 4-1l3.5-3.5 1.5 1.5-1.5-1.5z"/></svg> NOTE: ${escapeHtml(title)}
         </span>
         <span style="display:inline-flex; align-items:center;"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5" style="display:block;"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></span>
       </div>
-      <div style="font-size:12px; font-style:italic; color:var(--text-secondary); margin-top:4px;">"${preview || 'Empty note content'}"</div>
+      <div style="font-size:12px; font-style:italic; color:var(--text-secondary); margin-top:4px;">"${escapeHtml(preview || 'Empty note content')}"</div>
     `;
     
     pCard.addEventListener('click', () => {

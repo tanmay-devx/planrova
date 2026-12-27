@@ -4,7 +4,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFirestoreData } from '../hooks/useFirestoreData';
-import { Ionicons } from '@expo/vector-icons';
+import { ACADEMIC_STORAGE_KEYS } from '../../../shared/domain/academic/academic.types';
+import { mergeById, harmonizeFlashcard } from '../../../shared/domain/migrations/cross-platform-keys';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { auth } from '../firebase';
 import { useRoute } from '@react-navigation/native';
 import { calculateXPProgress } from '../utils/gamification';
@@ -18,12 +20,6 @@ const NOTE_COLORS = [
   { value: '#1A2E40', name: 'Midnight Blue' },
   { value: '#143026', name: 'Forest Green' },
   { value: '#2D1A3A', name: 'Rich Purple' }
-];
-
-const MOCK_OCR_RESULTS = [
-  "--- \n[OCR SCAN: Whiteboard Lecture Notes]\n• Array indices start from 0.\n• Space complexity of Merge Sort is O(n).\n• Stack operates on LIFO (Last In First Out).\n---",
-  "--- \n[OCR SCAN: Handwritten Formula Sheet]\n• Euler's Formula: e^(i*pi) + 1 = 0\n• Quadratic Formula: x = (-b ± √(b^2 - 4ac)) / 2a\n---",
-  "--- \n[OCR SCAN: Textbook Diagram]\n• Figure 4.2: Synaptic transmission diagram.\n• Neurotransmitters cross the synaptic cleft to bind to receptors.\n---"
 ];
 
 export default function NotesScreen() {
@@ -56,8 +52,19 @@ export default function NotesScreen() {
     }
   }, [route.params]);
 
-  // Flashcards state
-  const [flashcards, setFlashcards] = useFirestoreData('flashcards', []);
+  // Canonical cross-platform flashcards state with one-time migration from legacy 'flashcards' key
+  const [flashcards = [], setFlashcards, flashcardsLoading = false] = useFirestoreData(ACADEMIC_STORAGE_KEYS.FLASHCARDS, []);
+  const [legacyFlashcards, setLegacyFlashcards, legacyFlashcardsLoading] = useFirestoreData('flashcards', []);
+  const migratedFlashcardsRef = useRef(false);
+
+  useEffect(() => {
+    if (migratedFlashcardsRef.current || flashcardsLoading || legacyFlashcardsLoading) return;
+    if (!Array.isArray(legacyFlashcards) || legacyFlashcards.length === 0) return;
+    migratedFlashcardsRef.current = true;
+    const merged = mergeById(flashcards, legacyFlashcards, harmonizeFlashcard);
+    setFlashcards(merged);
+    setLegacyFlashcards([]);
+  }, [flashcardsLoading, legacyFlashcardsLoading, legacyFlashcards]);
   
   // Create Card Modal states
   const [showCreateCardModal, setShowCreateCardModal] = useState(false);
@@ -165,7 +172,7 @@ export default function NotesScreen() {
       return;
     }
     const todayStr = new Date().toLocaleDateString('en-CA');
-    const newCard = {
+    const newCard = harmonizeFlashcard({
       id: Date.now().toString(),
       noteId: selectedNoteForCard ? selectedNoteForCard.id : null,
       front: cardFrontInput.trim(),
@@ -174,7 +181,7 @@ export default function NotesScreen() {
       easeFactor: 2.5,
       repetition: 0,
       nextDueDate: todayStr
-    };
+    });
     setFlashcards([newCard, ...flashcards]);
     setShowCreateCardModal(false);
     setSelectedNoteForCard(null);
@@ -214,13 +221,15 @@ export default function NotesScreen() {
 
     const updatedCards = flashcards.map(c => {
       if (c.id === currentCard.id) {
-        return {
+        return harmonizeFlashcard({
           ...c,
           interval,
           easeFactor,
           repetition,
-          nextDueDate: nextDueDateStr
-        };
+          nextDueDate: nextDueDateStr,
+          nextReviewDate: nextDueDateStr,
+          updatedAt: Date.now()
+        });
       }
       return c;
     });

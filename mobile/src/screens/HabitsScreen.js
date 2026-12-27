@@ -1,7 +1,7 @@
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, StatusBar, Animated, Vibration, Modal, TextInput, Alert, Dimensions, RefreshControl, KeyboardAvoidingView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
 import { auth } from '../firebase';
 import { calculateXPProgress } from '../utils/gamification';

@@ -16,9 +16,9 @@ import {
   Alert
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useNavigation } from '@react-navigation/native';
-import { useFirestoreData } from '../hooks/useFirestoreData';
+import { useFirestoreData, flushPendingSyncQueue, subscribeMobileSyncState, getMobileSyncState } from '../hooks/useFirestoreData';
 import WorkspaceHubModal from '../components/WorkspaceHubModal';
 import ConfettiBurst from '../components/ConfettiBurst';
 import { auth } from '../firebase';
@@ -66,11 +66,42 @@ export default function DashboardScreen() {
   const emailPrefix = auth.currentUser?.email ? auth.currentUser.email.split('@')[0] : 'Student';
 
   const [refreshing, setRefreshing] = useState(false);
-  const onRefresh = () => {
+  const [syncIndicator, setSyncIndicator] = useState(() => getMobileSyncState());
+
+  useEffect(() => {
+    return subscribeMobileSyncState(setSyncIndicator);
+  }, []);
+
+  const onRefresh = async () => {
     setRefreshing(true);
-    setTimeout(() => {
+    try {
+      if (userId && userId !== 'guest') {
+        await flushPendingSyncQueue(userId);
+      }
+      Vibration.vibrate(20);
+    } finally {
       setRefreshing(false);
-    }, 1500);
+    }
+  };
+
+  const handleSyncBadgePress = async () => {
+    if (userId && userId !== 'guest') {
+      await flushPendingSyncQueue(userId);
+    }
+    const latest = getMobileSyncState();
+    if (latest.state === 'error' && latest.lastError) {
+      Alert.alert('Cloud Sync Issue', latest.lastError);
+    } else if (latest.state === 'offline') {
+      Alert.alert(
+        'Offline Mode',
+        latest.pendingCount > 0
+          ? `${latest.pendingCount} change(s) queued locally. They will sync automatically once online.`
+          : 'You are working from local cache. Changes sync automatically when connected.'
+      );
+    } else {
+      Vibration.vibrate(15);
+      Alert.alert('Cloud Synced', 'Your tasks, notes, habits, and workspaces are synced with Planrova Web.');
+    }
   };
 
   // Core Firestore States
@@ -1182,6 +1213,28 @@ export default function DashboardScreen() {
           )}
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <TouchableOpacity
+            onPress={handleSyncBadgePress}
+            style={styles.headerCircleBtn}
+            accessibilityRole="button"
+            accessibilityLabel={`Cloud sync status: ${syncIndicator.state}`}
+          >
+            <View
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                backgroundColor:
+                  syncIndicator.state === 'error'
+                    ? '#EF4444'
+                    : syncIndicator.state === 'syncing'
+                    ? '#C2A878'
+                    : syncIndicator.state === 'offline'
+                    ? '#6B7280'
+                    : '#10B981'
+              }}
+            />
+          </TouchableOpacity>
           <TouchableOpacity onPress={() => navigation.navigate('AlarmWorkspace')} style={styles.headerCircleBtn}>
             <Ionicons name="alarm-outline" size={18} color="#8B92A0" />
           </TouchableOpacity>

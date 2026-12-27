@@ -189,11 +189,14 @@ export function startRealtimeSync() {
           setTimeout(syncPendingChanges, 1000);
         } else if (!localRecord || (cloudData.updated_at || 0) > (localRecord.updated_at || 0)) {
           console.log(`[SyncEngine] Cloud update received for ${itemKey}`);
+          const normalizedCloudValue = cloudData.value === undefined
+            ? 'null'
+            : (typeof cloudData.value === 'string' ? cloudData.value : JSON.stringify(cloudData.value));
           await localDB.kv_store.put({
             id: scopedId,
             key: itemKey,
             user_id: user.uid,
-            value: cloudData.value,
+            value: normalizedCloudValue,
             updated_at: cloudData.updated_at || Date.now(),
             sync_status: 'synced',
             retry_count: 0,
@@ -248,16 +251,29 @@ export function resolveSyncConflict(key, localRecord, cloudData) {
   const collectionKeys = [
     'tasks', 
     'user_habits', 
+    'habit_logs',
     'expenses', 
     'hydration_logs', 
     'notes', 
     'notes_drafts', 
     'brain_dump',
     'projects',
+    'planrova_projects',
+    'planrova_project_milestones',
     'budgets',
     'savings_goals',
     'recurring_bills',
     'subscriptions',
+    'finance_accounts',
+    'finance_transactions',
+    'finance_budgets',
+    'finance_savings_goals',
+    'finance_recurring_payments',
+    'wellbeing_check_ins',
+    'wellbeing_routines',
+    'ai_messages',
+    'ai_proposals',
+    'ai_conversations',
     'academic_semesters',
     'academic_courses',
     'academic_syllabus_topics',
@@ -277,12 +293,23 @@ export function resolveSyncConflict(key, localRecord, cloudData) {
   }
 
   if (Array.isArray(localVal) && Array.isArray(cloudVal)) {
-    const isKnownCollection = collectionKeys.includes(key) || key.startsWith('academic_') || key.startsWith('project_') || key.startsWith('planrova_');
-    const hasIdentifier = (localVal[0] && (localVal[0].id != null || localVal[0].date != null)) ||
-                          (cloudVal[0] && (cloudVal[0].id != null || cloudVal[0].date != null));
+    const isKnownCollection = collectionKeys.includes(key) || key.startsWith('academic_') || key.startsWith('project_') || key.startsWith('planrova_') || key.startsWith('finance_') || key.startsWith('wellbeing_');
+    const hasIdentifier = (localVal[0] && (localVal[0].id != null || localVal[0].date != null || localVal[0].dateKey != null)) ||
+                          (cloudVal[0] && (cloudVal[0].id != null || cloudVal[0].date != null || cloudVal[0].dateKey != null));
 
     if (isKnownCollection || hasIdentifier) {
-      const uniqueIdKey = (key === 'notes' || (localVal[0] && localVal[0].date && !localVal[0].id)) ? 'date' : 'id';
+      const sampleItem = localVal[0] || cloudVal[0];
+      const bothHaveIds = (localVal.length === 0 || localVal.every(i => i && i.id != null)) &&
+                          (cloudVal.length === 0 || cloudVal.every(i => i && i.id != null));
+      let uniqueIdKey = 'id';
+      if (key === 'wellbeing_check_ins' || (!bothHaveIds && sampleItem && sampleItem.dateKey != null && sampleItem.id == null)) {
+        uniqueIdKey = 'dateKey';
+      } else if (key === 'notes' && !bothHaveIds) {
+        // Legacy web day-notes key by date; modern mobile/web notes with distinct IDs merge by id so multiple same-day notes aren't dropped
+        uniqueIdKey = 'date';
+      } else if (sampleItem && sampleItem.date != null && sampleItem.id == null) {
+        uniqueIdKey = 'date';
+      }
       const mergedMap = new Map();
 
       // 1. Populate map with cloud items

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Modal, Alert, Platform, StatusBar, Animated, Easing, ActivityIndicator, AppState, Share, Vibration } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
 import { auth } from '../firebase';
 import { useRoute } from '@react-navigation/native';

@@ -16,13 +16,14 @@ import {
   Platform
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { auth } from '../firebase';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail
 } from 'firebase/auth';
+import { signInWithGoogle, mapGoogleSignInError, registerUserInDirectory } from '../utils/authHelpers';
 
 export default function AuthScreen({ onAuthSuccess }) {
   const [email, setEmail] = useState('');
@@ -30,6 +31,7 @@ export default function AuthScreen({ onAuthSuccess }) {
   const [authError, setAuthError] = useState('');
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
   const [emailFocused, setEmailFocused] = useState(false);
   const [passwordFocused, setPasswordFocused] = useState(false);
   const passwordInputRef = useRef(null);
@@ -73,6 +75,7 @@ export default function AuthScreen({ onAuthSuccess }) {
     setAuthError('');
     try {
       const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      registerUserInDirectory(cred.user).catch(() => {});
       if (onAuthSuccess) onAuthSuccess(cred.user);
     } catch (err) {
       if (err.code === 'auth/invalid-credential' || err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password') {
@@ -102,6 +105,7 @@ export default function AuthScreen({ onAuthSuccess }) {
     setAuthError('');
     try {
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      registerUserInDirectory(cred.user).catch(() => {});
       if (onAuthSuccess) onAuthSuccess(cred.user);
     } catch (err) {
       if (err.code === 'auth/email-already-in-use') {
@@ -113,6 +117,22 @@ export default function AuthScreen({ onAuthSuccess }) {
       }
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setIsGoogleSubmitting(true);
+    setAuthError('');
+    try {
+      const result = await signInWithGoogle();
+      if (!result.cancelled && result.user && onAuthSuccess) {
+        onAuthSuccess(result.user);
+      }
+    } catch (err) {
+      const friendly = mapGoogleSignInError(err);
+      if (friendly) setAuthError(friendly);
+    } finally {
+      setIsGoogleSubmitting(false);
     }
   };
 
@@ -256,9 +276,9 @@ export default function AuthScreen({ onAuthSuccess }) {
           {authError ? <Text style={styles.errorText}>{authError}</Text> : null}
 
           <TouchableOpacity 
-            style={[styles.btnPrimary, isSubmitting && styles.btnDisabled]} 
+            style={[styles.btnPrimary, (isSubmitting || isGoogleSubmitting) && styles.btnDisabled]} 
             onPress={authMode === 'login' ? handleLogin : handleSignup}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isGoogleSubmitting}
             activeOpacity={0.8}
             accessibilityLabel={authMode === 'login' ? 'Sign in to Planrova' : 'Create a new Planrova account'}
           >
@@ -268,6 +288,30 @@ export default function AuthScreen({ onAuthSuccess }) {
               <Text style={styles.btnPrimaryText}>
                 {authMode === 'login' ? 'Sign In' : 'Create Account'}
               </Text>
+            )}
+          </TouchableOpacity>
+
+          <View style={styles.dividerRow}>
+            <View style={styles.dividerLine} />
+            <Text style={styles.dividerText}>or</Text>
+            <View style={styles.dividerLine} />
+          </View>
+
+          <TouchableOpacity
+            style={[styles.btnGoogle, (isSubmitting || isGoogleSubmitting) && styles.btnDisabled]}
+            onPress={handleGoogleSignIn}
+            disabled={isSubmitting || isGoogleSubmitting}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Continue with Google"
+          >
+            {isGoogleSubmitting ? (
+              <ActivityIndicator color="#F3F1EC" size="small" />
+            ) : (
+              <View style={styles.btnGoogleContent}>
+                <Ionicons name="logo-google" size={18} color="#F3F1EC" style={{ marginRight: 10 }} />
+                <Text style={styles.btnGoogleText}>Continue with Google</Text>
+              </View>
             )}
           </TouchableOpacity>
 
@@ -461,7 +505,45 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: 'center',
-    marginBottom: 10
+    marginBottom: 12
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 10
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.08)'
+  },
+  dividerText: {
+    color: '#5A6070',
+    fontFamily: 'PlusJakartaSans_600SemiBold',
+    fontSize: 11,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    marginHorizontal: 12
+  },
+  btnGoogle: {
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12
+  },
+  btnGoogleContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  btnGoogleText: {
+    color: '#F3F1EC',
+    fontFamily: 'PlusJakartaSans_600SemiBold',
+    fontSize: 14
   },
   btnPrimaryText: {
     color: '#0F1115',

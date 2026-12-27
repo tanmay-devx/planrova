@@ -3,10 +3,12 @@ import {
   CANONICAL_SYNC_KEYS,
   harmonizeProject,
   harmonizeMilestone,
+  harmonizeFlashcard,
   mergeById,
   mergeWellbeingCheckIn,
   deriveLegacyExpenses
 } from '../shared/domain/migrations/cross-platform-keys.js';
+import { resolveSyncConflict } from '../src/db/syncEngine.js';
 import { formatCurrency, formatMinorCurrency } from '../shared/domain/finance/currency.js';
 import { escapeHtml, sanitizeUrl } from '../src/utils/escapeHtml.js';
 
@@ -62,6 +64,52 @@ describe('Cross-Platform Sync Key Harmonization & Helpers', () => {
     expect(derived.length).toBe(1);
     expect(derived[0].amount).toBe(25);
     expect(derived[0].desc).toBe('Chai');
+  });
+
+  it('harmonizes flashcards across mobile SM-2 and web Leitner fields', () => {
+    const card = harmonizeFlashcard({
+      id: 'c1',
+      front: '2+2?',
+      back: '4',
+      repetition: 2,
+      nextDueDate: '2026-12-30'
+    });
+    expect(card.deckId).toBe('mobile_notes');
+    expect(card.box).toBe(3);
+    expect(card.nextReviewDate).toBe('2026-12-30');
+    expect(card.nextDueDate).toBe('2026-12-30');
+  });
+
+  it('preserves multiple same-day notes with distinct IDs during sync conflict resolution', () => {
+    const merged = resolveSyncConflict(
+      'notes',
+      { value: JSON.stringify([{ id: 'n1', title: 'Morning', date: '2026-12-27' }]), updated_at: 200 },
+      { value: JSON.stringify([{ id: 'n2', title: 'Evening', date: '2026-12-27' }]), updated_at: 150 }
+    );
+    expect(merged.length).toBe(2);
+    expect(merged.map((n) => n.id).sort()).toEqual(['n1', 'n2']);
+  });
+
+  it('merges wellbeing_check_ins by dateKey instead of overwriting the whole array', () => {
+    const merged = resolveSyncConflict(
+      'wellbeing_check_ins',
+      { value: JSON.stringify([{ dateKey: '2026-12-27', energyLevel: 4 }]), updated_at: 200 },
+      { value: JSON.stringify([{ dateKey: '2026-12-26', energyLevel: 3 }]), updated_at: 150 }
+    );
+    expect(merged.length).toBe(2);
+    expect(merged.map((c) => c.dateKey).sort()).toEqual(['2026-12-26', '2026-12-27']);
+  });
+
+  it('preserves web gamification fields alongside highest level and XP', () => {
+    const merged = resolveSyncConflict(
+      'gamification',
+      { value: JSON.stringify({ level: 3, xp: 40 }), updated_at: 200 },
+      { value: JSON.stringify({ level: 2, xp: 90, tasksCompletedToday: 5, waterLoggedToday: 1500 }), updated_at: 150 }
+    );
+    expect(merged.level).toBe(3);
+    expect(merged.xp).toBe(90);
+    expect(merged.tasksCompletedToday).toBe(5);
+    expect(merged.waterLoggedToday).toBe(1500);
   });
 });
 

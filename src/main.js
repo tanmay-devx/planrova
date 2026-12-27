@@ -30,6 +30,24 @@ import { initCommandCenter, renderCommandCenter } from './modules/command-center
 import { initOnboarding } from './modules/onboarding/onboarding.ui.js';
 import { initSyncStatusUI } from './modules/sync/sync-status.ui.js';
 import { initProjectsWorkspace, renderProjectsWorkspace } from './modules/projects/projects.ui.js';
+import { showWebToast } from './utils/uiFeedback.js';
+
+// Global non-blocking runtime error guard (hook point for Sentry / telemetry later)
+if (typeof window !== 'undefined') {
+  let lastToastAt = 0;
+  const reportRuntimeError = (errLike) => {
+    const msg = String(errLike?.message || errLike || '');
+    if (!msg || /ResizeObserver loop|AbortError/i.test(msg)) return;
+    console.error('[Planrova Runtime Error]', errLike);
+    const now = Date.now();
+    if (now - lastToastAt > 4000) {
+      lastToastAt = now;
+      showWebToast('Something went wrong — your local data is safe.', 'error');
+    }
+  };
+  window.addEventListener('error', (event) => reportRuntimeError(event?.error || event?.message));
+  window.addEventListener('unhandledrejection', (event) => reportRuntimeError(event?.reason));
+}
 
 function injectCSSVariables() {
   const root = document.documentElement;

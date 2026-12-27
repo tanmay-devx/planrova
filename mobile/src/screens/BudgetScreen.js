@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Modal, Alert, Share, Platform, StatusBar, Animated } from 'react-native';
 import { useFirestoreData } from '../hooks/useFirestoreData';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { auth } from '../firebase';
 import { awardXP } from '../utils/xpManager';
 import { showToast } from '../utils/toast';

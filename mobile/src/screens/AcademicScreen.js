@@ -15,7 +15,7 @@ import {
   Alert
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
 import { ACADEMIC_STORAGE_KEYS, GRADING_SCALE_TYPES } from '../../../shared/domain/academic/academic.types';
 import { computeAcademicDashboard } from '../../../shared/domain/academic/academic-dashboard.engine';

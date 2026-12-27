@@ -159,3 +159,29 @@ export function deriveLegacyExpenses(transactions = []) {
       };
     });
 }
+
+/**
+ * Normalizes a flashcard so Mobile SM-2 fields (`interval`, `easeFactor`, `repetition`, `nextDueDate`)
+ * and Web Academic Leitner fields (`box`, `nextReviewDate`, `deckId`) stay interoperable.
+ */
+export function harmonizeFlashcard(card) {
+  if (!card || typeof card !== 'object') return card;
+  const todayStr = new Date().toLocaleDateString('en-CA');
+  const dueDate = card.nextDueDate || card.nextReviewDate || todayStr;
+  const repetition = typeof card.repetition === 'number' ? card.repetition : (typeof card.box === 'number' ? Math.max(0, card.box - 1) : 0);
+  const box = typeof card.box === 'number' ? card.box : Math.min(5, Math.max(1, repetition + 1));
+  return {
+    ...card,
+    id: String(card.id || `crd_${Date.now()}_${Math.floor(Math.random() * 1000)}`),
+    front: String(card.front || '').trim(),
+    back: String(card.back || '').trim(),
+    deckId: card.deckId || 'mobile_notes',
+    interval: typeof card.interval === 'number' ? card.interval : 1,
+    easeFactor: typeof card.easeFactor === 'number' ? card.easeFactor : 2.5,
+    repetition,
+    box,
+    nextDueDate: dueDate,
+    nextReviewDate: dueDate,
+    updatedAt: card.updatedAt || card.updated_at || Date.now()
+  };
+}
