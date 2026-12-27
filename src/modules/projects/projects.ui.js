@@ -5,6 +5,7 @@
  */
 
 import { getStorageItem, setStorageItem } from '../../utils/storage.js';
+import { escapeHtml } from '../../utils/escapeHtml.js';
 import {
   PROJECTS_STORAGE_KEYS,
   normalizeProject,
@@ -89,20 +90,20 @@ export function renderProjectsWorkspace() {
               <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px;">
                 <div>
                   <span style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.05em;">
-                    ${proj.category || 'General'}
+                    ${escapeHtml(proj.category || 'General')}
                   </span>
                   <h3 style="font-size: 17px; font-weight: 700; margin: 4px 0 0 0; color: var(--text-primary);">
-                    ${proj.name}
+                    ${escapeHtml(proj.name || proj.title || 'Untitled Project')}
                   </h3>
                 </div>
                 <span style="font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: ${healthColor}22; color: ${healthColor};">
-                  ${healthLabel}
+                  ${escapeHtml(healthLabel)}
                 </span>
               </div>
 
               ${proj.description ? `
                 <p style="font-size: 12px; color: var(--text-secondary); margin: 0 0 14px 0; line-height: 1.4;">
-                  ${proj.description}
+                  ${escapeHtml(proj.description)}
                 </p>
               ` : ''}
 

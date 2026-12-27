@@ -541,7 +541,83 @@ function setupGeneralUI() {
   // Sync mobile dashboard values periodically
   setInterval(syncMobileDashboard, 1000);
 
+  // Live Cross-Platform Cloud Refresh: re-render web UI when mobile updates Firestore
+  setupRealtimeUIRefresh();
+
   setupKeyboardShortcuts();
+}
+
+function setupRealtimeUIRefresh() {
+  if (typeof window === 'undefined') return;
+  const pendingKeys = new Set();
+  let timer = null;
+
+  const flushRefreshes = () => {
+    const keys = new Set(pendingKeys);
+    pendingKeys.clear();
+    timer = null;
+
+    const refreshIf = (predicate, fn) => {
+      for (const k of keys) {
+        if (predicate(k)) {
+          try { fn(); } catch (e) { console.warn('[LiveSync] UI refresh failed for', k, e); }
+          break;
+        }
+      }
+    };
+
+    refreshIf(k => k === 'tasks', () => { renderGrid(); renderMonthlyCalendar(); });
+    refreshIf(k => k === 'user_habits' || k === 'habit_logs', () => initHabits());
+    refreshIf(k => k === 'hydration' || k === 'hydration_logs' || k === 'hydration_settings', () => initHydration());
+    refreshIf(k => k === 'brain_dump', () => initBrainDump());
+    refreshIf(k => k === 'notes' || k === 'notes_drafts', () => renderNotesLibrary());
+    refreshIf(k => k === 'expenses' || k === 'budget_settings', () => initBudgetTracker());
+    refreshIf(k => k === 'user_profile', () => initProfile());
+    refreshIf(k => k === 'gamification' || k === 'focus_coins', () => initGamification());
+    refreshIf(k => k === 'planrova_projects' || k === 'planrova_project_milestones' || k === 'projects' || k === 'milestones', () => renderProjectsWorkspace());
+    refreshIf(k => k === 'schedule_blocks' || k === 'user_availability', () => renderTodayPlan());
+
+    // Refresh currently visible workspace modules
+    const academicEl = document.getElementById('academic-workspace-view');
+    if (academicEl && !academicEl.classList.contains('hidden')) {
+      refreshIf(k => k.startsWith('academic_') || k === 'flashcards', () => {
+        import('./modules/academic/academic.ui.js').then(m => m.renderAcademicWorkspace());
+      });
+    }
+    const financeEl = document.getElementById('finance-workspace-view');
+    if (financeEl && !financeEl.classList.contains('hidden')) {
+      refreshIf(k => k.startsWith('finance_') || k === 'expenses' || k === 'budget_settings', () => {
+        import('./modules/finance/finance.ui.js').then(m => m.initFinanceWorkspace());
+      });
+    }
+    const wellbeingEl = document.getElementById('wellbeing-workspace-view');
+    if (wellbeingEl && !wellbeingEl.classList.contains('hidden')) {
+      refreshIf(k => k.startsWith('wellbeing_') || k === 'user_habits' || k === 'habit_logs' || k.startsWith('hydration'), () => {
+        import('./modules/wellbeing/wellbeing.ui.js').then(m => m.initWellbeingWorkspace());
+      });
+    }
+    const aiEl = document.getElementById('ai-workspace-view');
+    if (aiEl && !aiEl.classList.contains('hidden')) {
+      refreshIf(k => k.startsWith('ai_'), () => {
+        import('./modules/ai/ai.ui.js').then(m => m.renderAIWorkspace());
+      });
+    }
+
+    // Command Center aggregates cross-domain state
+    refreshIf(
+      k => ['tasks', 'user_habits', 'habit_logs', 'hydration', 'hydration_logs', 'pomodoro_stats', 'expenses', 'finance_transactions', 'gamification', 'user_profile', 'academic_assessments'].includes(k),
+      () => renderCommandCenter()
+    );
+  };
+
+  window.addEventListener('planrova:data_changed', (e) => {
+    const key = e?.detail?.key;
+    if (!key) return;
+    pendingKeys.add(key);
+    if (!timer) {
+      timer = setTimeout(flushRefreshes, 80);
+    }
+  });
 }
 
 function setupKeyboardShortcuts() {

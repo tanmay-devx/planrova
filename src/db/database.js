@@ -27,11 +27,15 @@ export function createSyncRecord(id, value, userId = 'local') {
   const itemKey = id.includes(':') ? id.split(':')[1] : id;
   const scopedId = id.includes(':') ? id : `${userId}:${id}`;
 
+  const serialized = value === undefined
+    ? 'null'
+    : (typeof value === 'string' ? value : JSON.stringify(value));
+
   return {
     id: scopedId,
     key: itemKey,
     user_id: userId,
-    value: typeof value === 'string' ? value : JSON.stringify(value),
+    value: serialized,
     updated_at: Date.now(),
     sync_status: 'pending',
     retry_count: 0,

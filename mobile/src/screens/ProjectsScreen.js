@@ -18,11 +18,38 @@ import { useFirestoreData } from '../hooks/useFirestoreData';
 import { AnimatedProgressBar } from '../components/Motion';
 import { showToast } from '../utils/toast';
 import { COLORS, FONTS } from '../theme';
+import { PROJECTS_STORAGE_KEYS } from '../../../shared/domain/projects/projects.types';
+import { harmonizeProject, harmonizeMilestone, mergeById } from '../../../shared/domain/migrations/cross-platform-keys';
 
 export default function ProjectsScreen() {
-  const [projects = [], setProjects, projectsLoading = false] = useFirestoreData('projects', []);
-  const [milestones = [], setMilestones] = useFirestoreData('milestones', []);
+  const [projects = [], setProjects, projectsLoading = false] = useFirestoreData(PROJECTS_STORAGE_KEYS.PROJECTS, []);
+  const [milestones = [], setMilestones] = useFirestoreData(PROJECTS_STORAGE_KEYS.MILESTONES, []);
+  const [legacyProjects, setLegacyProjects, legacyProjectsLoading] = useFirestoreData('projects', []);
+  const [legacyMilestones, setLegacyMilestones, legacyMilestonesLoading] = useFirestoreData('milestones', []);
   const [tasks = []] = useFirestoreData('tasks', []);
+
+  // One-time non-destructive migration of legacy mobile keys ('projects' / 'milestones') into canonical keys
+  React.useEffect(() => {
+    if (projectsLoading || legacyProjectsLoading) return;
+    if (Array.isArray(legacyProjects) && legacyProjects.length > 0) {
+      const merged = mergeById(projects, legacyProjects, harmonizeProject);
+      if (merged.length !== (projects || []).length) {
+        setProjects(merged);
+      }
+      setLegacyProjects([]);
+    }
+  }, [projectsLoading, legacyProjectsLoading, legacyProjects]);
+
+  React.useEffect(() => {
+    if (legacyMilestonesLoading) return;
+    if (Array.isArray(legacyMilestones) && legacyMilestones.length > 0) {
+      const merged = mergeById(milestones, legacyMilestones, harmonizeMilestone);
+      if (merged.length !== (milestones || []).length) {
+        setMilestones(merged);
+      }
+      setLegacyMilestones([]);
+    }
+  }, [legacyMilestonesLoading, legacyMilestones]);
 
   const [activeFilter, setActiveFilter] = useState('all'); // 'all', 'in_progress', 'completed'
   const [modalVisible, setModalVisible] = useState(false);
@@ -35,25 +62,26 @@ export default function ProjectsScreen() {
   const [selectedProjectId, setSelectedProjectId] = useState(null);
   const [newMilestoneTitle, setNewMilestoneTitle] = useState('');
 
-  const selectedProject = useMemo(
-    () => (projects || []).find(p => p.id === selectedProjectId) || null,
-    [projects, selectedProjectId]
-  );
+  const selectedProject = useMemo(() => {
+    const raw = (projects || []).find(p => p.id === selectedProjectId);
+    return raw ? harmonizeProject(raw) : null;
+  }, [projects, selectedProjectId]);
 
   const selectedMilestones = useMemo(
-    () => (milestones || []).filter(m => m.projectId === selectedProjectId),
+    () => (milestones || []).filter(m => (m.projectId || m.project_id) === selectedProjectId),
     [milestones, selectedProjectId]
   );
 
   const handleAddMilestone = () => {
     if (!selectedProjectId || !newMilestoneTitle.trim()) return;
-    const ms = {
+    const ms = harmonizeMilestone({
       id: `ms_${Date.now()}`,
       projectId: selectedProjectId,
+      project_id: selectedProjectId,
       title: newMilestoneTitle.trim(),
       status: 'pending',
       createdAt: new Date().toISOString()
-    };
+    });
     setMilestones([...(milestones || []), ms]);
     setNewMilestoneTitle('');
     showToast('Milestone added', 'success');
@@ -99,11 +127,12 @@ export default function ProjectsScreen() {
     return projects.filter(p => p.status === activeFilter);
   }, [projects, activeFilter]);
 
-  // Compute stats for each project
+  // Compute stats for each project (harmonizing web `name`/`project_id` and mobile `title`/`projectId`)
   const projectSummaries = useMemo(() => {
-    return filteredProjects.map(proj => {
-      const projMilestones = (milestones || []).filter(m => m.projectId === proj.id);
-      const projTasks = (tasks || []).filter(t => t.projectId === proj.id);
+    return filteredProjects.map(rawProj => {
+      const proj = harmonizeProject(rawProj);
+      const projMilestones = (milestones || []).filter(m => (m.projectId || m.project_id) === proj.id);
+      const projTasks = (tasks || []).filter(t => (t.projectId || t.project_id) === proj.id);
 
       const completedMilestones = projMilestones.filter(m => m.status === 'completed').length;
       const totalMilestones = projMilestones.length;
@@ -168,15 +197,17 @@ export default function ProjectsScreen() {
       }
     }
 
-    const newProject = {
+    const newProject = harmonizeProject({
       id: `proj_${Date.now()}`,
+      name: newTitle.trim(),
       title: newTitle.trim(),
       description: newDesc.trim(),
       targetDate: trimmedDate || null,
+      due_date: trimmedDate || null,
       category: newCategory,
       status: 'in_progress',
       createdAt: new Date().toISOString()
-    };
+    });
 
     setProjects([...projects, newProject]);
     setNewTitle('');

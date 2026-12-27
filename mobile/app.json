@@ -77,7 +77,8 @@
           "cameraPermission": "Planrova needs camera access to scan your timetable image."
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withPlanrovaAlarms"
     ],
     "owner": "tanmay041",
     "runtimeVersion": "1.0.0",

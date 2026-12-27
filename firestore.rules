@@ -23,9 +23,10 @@ service cloud.firestore {
     }
 
     // ── 2. Public User Directory (/users_directory/{userId}) ─────────
-    // For friend discovery: signed-in users can search; only owner writes their card.
+    // For friend discovery: prevent bulk email enumeration; allow get by UID or single-result query.
     match /users_directory/{userId} {
-      allow read: if isAuthenticated();
+      allow get: if isAuthenticated();
+      allow list: if isAuthenticated() && request.query.limit != null && request.query.limit <= 1;
       allow create, update: if isOwner(userId) 
         && request.resource.data.uid == userId
         && request.resource.data.email is string

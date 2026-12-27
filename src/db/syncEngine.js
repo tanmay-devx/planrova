@@ -80,10 +80,13 @@ export async function syncPendingChanges() {
         const itemKey = record.key || (record.id.includes(':') ? record.id.split(':')[1] : record.id);
         const docRef = doc(db, 'users', user.uid, 'appData', itemKey);
         
-        // Prepare clean cloud payload (strip local-only properties)
+        // Prepare clean cloud payload (strip local-only properties; guarantee string value)
+        const serializedVal = record.value === undefined
+          ? 'null'
+          : (typeof record.value === 'string' ? record.value : JSON.stringify(record.value));
         const payload = {
           id: itemKey,
-          value: record.value,
+          value: serializedVal,
           updated_at: record.updated_at || Date.now(),
           deleted: Boolean(record.deleted)
         };
@@ -205,6 +208,11 @@ export function startRealtimeSync() {
           }
         }
       }
+    }
+
+    // Snapshot delivered cleanly — clear any stale Sync Error badge immediately
+    if (!snapshot.metadata?.fromCache && !_isSyncing) {
+      updateSyncStatus('synced', { lastSyncTime: Date.now(), lastError: null });
     }
   }, (err) => {
     console.error('[SyncEngine] Realtime snapshot listener error:', err);

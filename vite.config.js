@@ -42,9 +42,7 @@ export default defineConfig({
         '**/coverage/**',
         '**/*.config.*',
         'tests/**',
-        'docs/**',
-        'server/db.js',
-        'server/index.js'
+        'docs/**'
       ]
     }
   },

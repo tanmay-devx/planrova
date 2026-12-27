@@ -5,11 +5,24 @@ import {
   createUserWithEmailAndPassword, 
   onAuthStateChanged,
   signOut,
-  sendPasswordResetEmail
+  sendPasswordResetEmail,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult
 } from 'firebase/auth';
 import { startRealtimeSync, stopRealtimeSync, syncPendingChanges } from '../db/syncEngine.js';
-import { getStorageItem, clearMemoryCache, setCurrentUserId, preloadCache, migrateLocalRecordsToUser } from '../utils/storage.js';
+import { getStorageItem, setStorageItem, clearMemoryCache, setCurrentUserId, preloadCache, migrateLocalRecordsToUser } from '../utils/storage.js';
 import { localDB } from '../db/database.js';
+
+export function performLogout() {
+  if (!auth.currentUser) return;
+  if (confirm('Log out of Planrova? Your synced data stays safely in the cloud.')) {
+    signOut(auth).catch((err) => {
+      console.error('[Auth] Logout failed:', err);
+    });
+  }
+}
 
 function triggerWelcomeAnimation() {
   if (sessionStorage.getItem('welcome_shown')) return;
@@ -46,6 +59,9 @@ function triggerWelcomeAnimation() {
 
 export function initAuth() {
   const authBtn = document.getElementById('auth-login-btn');
+  const sidebarLogoutBtn = document.getElementById('sidebar-logout-btn');
+  const settingsLogoutBtn = document.getElementById('settings-logout-btn');
+  const googleBtn = document.getElementById('auth-google-btn');
   const authModal = document.getElementById('auth-modal-overlay');
   const closeBtn = document.getElementById('auth-close-btn');
   
@@ -144,30 +160,48 @@ export function initAuth() {
   // Handle Auth State Changes
   onAuthStateChanged(auth, async (user) => {
     if (user) {
-      // Register user in public directory so friends can add them by email
-      try {
-        await setDoc(doc(db, 'users_directory', user.uid), {
-          email: user.email,
-          uid: user.uid,
-          lastSeen: Date.now()
-        }, { merge: true });
-      } catch (e) {
-        console.error("Failed to register in users_directory", e);
+      // Register user in public directory (lowercased email matches Firestore rules & friend search)
+      if (user.email) {
+        try {
+          await setDoc(doc(db, 'users_directory', user.uid), {
+            email: user.email.toLowerCase(),
+            uid: user.uid,
+            lastSeen: Date.now()
+          }, { merge: true });
+        } catch (e) {
+          console.warn("Failed to register in users_directory:", e?.code || e?.message);
+        }
       }
 
-      // Logged in
-      const statusDot = '<span class="auth-dot" style="width: 6px; height: 6px; background: var(--color-success); border-radius: 50%; display: inline-block; margin-right: 4px;"></span>';
-      authBtn.innerHTML = statusDot + 'Synced';
-      authBtn.style.color = 'var(--color-success)';
-      authBtn.title = `Logged in as ${user.email} (Click to logout)`;
+      // Logged in — show logout buttons, hide auth modal
+      if (sidebarLogoutBtn) sidebarLogoutBtn.classList.remove('hidden');
+      if (settingsLogoutBtn) settingsLogoutBtn.classList.remove('hidden');
+      if (authBtn) {
+        const statusDot = '<span class="auth-dot" style="width: 6px; height: 6px; background: var(--color-success); border-radius: 50%; display: inline-block; margin-right: 4px;"></span>';
+        authBtn.innerHTML = statusDot + 'Synced';
+        authBtn.style.color = 'var(--color-success)';
+        authBtn.title = `Logged in as ${user.email || 'Account'} (Click to logout)`;
+      }
       
-      authModal.classList.add('hidden');
+      if (authModal) authModal.classList.add('hidden');
       if (closeBtn) closeBtn.style.display = '';
       
       // Set active user scope in storage and migrate any pending local records
       setCurrentUserId(user.uid);
       await migrateLocalRecordsToUser(user.uid);
       await preloadCache(user.uid);
+
+      // Seed display name / avatar on first Google login if user_profile isn't configured yet
+      const existingProfile = getStorageItem('user_profile', null);
+      if ((!existingProfile || !existingProfile.name) && (user.displayName || user.email)) {
+        setStorageItem('user_profile', {
+          name: user.displayName || (user.email ? user.email.split('@')[0] : 'Student'),
+          bio: existingProfile?.bio || 'Student',
+          timezone: existingProfile?.timezone || 'Asia/Kolkata',
+          avatar: user.photoURL || existingProfile?.avatar || '🦁',
+          onboarded: existingProfile?.onboarded ?? true
+        });
+      }
 
       // Start Background Sync Engine!
       startRealtimeSync();
@@ -182,26 +216,86 @@ export function initAuth() {
       setCurrentUserId('local');
       await preloadCache('local');
 
-      const statusDot = '<span class="auth-dot" style="width: 6px; height: 6px; background: var(--text-muted); border-radius: 50%; display: inline-block; margin-right: 4px;"></span>';
-      authBtn.innerHTML = statusDot + 'Off';
-      authBtn.style.color = 'var(--text-muted)';
-      authBtn.title = 'Enable Cloud Sync';
+      if (sidebarLogoutBtn) sidebarLogoutBtn.classList.add('hidden');
+      if (settingsLogoutBtn) settingsLogoutBtn.classList.add('hidden');
+      if (authBtn) {
+        const statusDot = '<span class="auth-dot" style="width: 6px; height: 6px; background: var(--text-muted); border-radius: 50%; display: inline-block; margin-right: 4px;"></span>';
+        authBtn.innerHTML = statusDot + 'Off';
+        authBtn.style.color = 'var(--text-muted)';
+        authBtn.title = 'Enable Cloud Sync';
+      }
       
-      authModal.classList.remove('hidden');
+      if (authModal) authModal.classList.remove('hidden');
       if (closeBtn) closeBtn.style.display = 'none';
     }
   });
 
-  // Toggle Auth Modal / Logout
+  // Logout Triggers (Sidebar, Settings, and optional legacy status button)
+  if (sidebarLogoutBtn) {
+    sidebarLogoutBtn.addEventListener('click', performLogout);
+  }
+  if (settingsLogoutBtn) {
+    settingsLogoutBtn.addEventListener('click', performLogout);
+  }
   if (authBtn) {
     authBtn.addEventListener('click', () => {
       if (auth.currentUser) {
-        if (confirm('Log out of Cloud Sync? Data will remain locally.')) {
-          signOut(auth);
-        }
+        performLogout();
       } else {
-        authModal.classList.remove('hidden');
+        if (authModal) authModal.classList.remove('hidden');
         setAuthMode('login');
+      }
+    });
+  }
+
+  // Google Sign-In
+  const formatGoogleAuthError = (err) => {
+    const code = err?.code || '';
+    if (code === 'auth/popup-closed-by-user') return 'Google sign-in popup was closed before completing.';
+    if (code === 'auth/unauthorized-domain') return 'This domain is not authorized for Google Sign-In. Add it in Firebase Console → Authentication → Settings → Authorized domains.';
+    if (code === 'auth/operation-not-allowed') return 'Google Sign-In is disabled in Firebase Console. Enable Google under Authentication → Sign-in method.';
+    return err?.message || 'Google sign-in failed. Please try again.';
+  };
+
+  // Complete any pending Google redirect login silently
+  getRedirectResult(auth).catch((err) => {
+    if (errorMsg && err?.message) {
+      errorMsg.textContent = formatGoogleAuthError(err);
+      errorMsg.style.display = 'block';
+    }
+  });
+
+  if (googleBtn) {
+    googleBtn.addEventListener('click', async () => {
+      if (errorMsg) errorMsg.style.display = 'none';
+      const originalText = googleBtn.innerHTML;
+      googleBtn.disabled = true;
+      googleBtn.style.opacity = '0.7';
+      try {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        await signInWithPopup(auth, provider);
+      } catch (err) {
+        if (err?.code === 'auth/popup-blocked' || err?.code === 'auth/operation-not-supported-in-this-browser') {
+          try {
+            const provider = new GoogleAuthProvider();
+            provider.setCustomParameters({ prompt: 'select_account' });
+            await signInWithRedirect(auth, provider);
+            return;
+          } catch (redirectErr) {
+            if (errorMsg) {
+              errorMsg.textContent = formatGoogleAuthError(redirectErr);
+              errorMsg.style.display = 'block';
+            }
+          }
+        } else if (errorMsg) {
+          errorMsg.textContent = formatGoogleAuthError(err);
+          errorMsg.style.display = 'block';
+        }
+      } finally {
+        googleBtn.disabled = false;
+        googleBtn.style.opacity = '1';
+        googleBtn.innerHTML = originalText;
       }
     });
   }

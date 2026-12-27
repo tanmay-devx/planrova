@@ -260,12 +260,23 @@ export default function ProfileScreen() {
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.7,
+        quality: 0.35,
         base64: true,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
+        if (!asset.base64) {
+          Alert.alert('Error', 'Could not read image data. Please pick another photo.');
+          return;
+        }
         const avatarUri = `data:image/jpeg;base64,${asset.base64}`;
+        if (avatarUri.length > 250000) {
+          Alert.alert(
+            'Image Too Large',
+            'Please choose a smaller or cropped photo so your profile stays safely under the cloud sync size limit.'
+          );
+          return;
+        }
         await setProfile({ ...profile, avatar: avatarUri });
         Vibration.vibrate(40);
       }

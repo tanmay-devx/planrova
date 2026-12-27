@@ -94,7 +94,7 @@ export function initStudypool() {
       addFriendBtn.disabled = true;
 
       try {
-        const q = query(collection(db, 'users_directory'), where('email', '==', email));
+        const q = query(collection(db, 'users_directory'), where('email', '==', email), limit(1));
         const snap = await getDocs(q);
         
         if (snap.empty) {

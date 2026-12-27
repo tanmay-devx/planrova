@@ -5,12 +5,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
 import { COLORS, FONTS } from '../theme';
 import { AnimatedProgressBar, FadeInView } from '../components/Motion';
+import { deriveLegacyExpenses } from '../../../shared/domain/migrations/cross-platform-keys';
 
 export default function FinanceScreen() {
   const [accounts, setAccounts] = useFirestoreData('finance_accounts', [
     { id: 'acc_main', name: 'Main Wallet', accountType: 'cash', currentBalanceMinor: 150000, currency: 'INR' }
   ]);
   const [transactions, setTransactions] = useFirestoreData('finance_transactions', []);
+  const [, setLegacyExpenses] = useFirestoreData('expenses', []);
   const [budgets, setBudgets] = useFirestoreData('finance_budgets', [
     { id: 'bgt_overall', name: 'Monthly Budget', limitMinor: 1000000, period: 'monthly', currency: 'INR' }
   ]);
@@ -59,7 +61,10 @@ export default function FinanceScreen() {
       createdAt: new Date().toISOString()
     };
 
-    setTransactions([newTxn, ...transactions]);
+    const nextTxns = [newTxn, ...transactions];
+    setTransactions(nextTxns);
+    // Keep legacy 'expenses' mirrored so Budget widgets on web & mobile stay in sync
+    setLegacyExpenses(deriveLegacyExpenses(nextTxns));
     setTxnTitle('');
     setTxnAmount('');
     setShowAddTxn(false);

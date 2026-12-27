@@ -1,4 +1,5 @@
 import { getStorageItem, setStorageItem, removeStorageItem } from '../utils/storage.js';
+import { escapeHtml, sanitizeUrl } from '../utils/escapeHtml.js';
 import { auth } from '../db/firebase.js';
 import { deleteUser } from 'firebase/auth';
 import { localDB } from '../db/database.js';
@@ -37,19 +38,37 @@ export function initProfile() {
 }
 
 function updateProfileUI(profile) {
-  document.getElementById('profile-name-display').textContent = profile.name;
-  document.getElementById('profile-bio-display').textContent = profile.bio;
-  document.getElementById('profile-avatar-display').textContent = profile.avatar;
+  const nameEl = document.getElementById('profile-name-display');
+  const bioEl = document.getElementById('profile-bio-display');
+  const avatarEl = document.getElementById('profile-avatar-display');
+  if (nameEl) nameEl.textContent = profile.name || 'Student';
+  if (bioEl) bioEl.textContent = profile.bio || 'Student';
+  if (avatarEl) {
+    const rawAvatar = typeof profile.avatar === 'string' ? profile.avatar : '';
+    const isImageAvatar = rawAvatar.startsWith('data:image/') || rawAvatar.startsWith('https://') || rawAvatar.startsWith('http://');
+    if (isImageAvatar) {
+      const safeSrc = rawAvatar.startsWith('data:image/') ? rawAvatar : sanitizeUrl(rawAvatar);
+      if (safeSrc) {
+        avatarEl.innerHTML = `<img src="${escapeHtml(safeSrc)}" alt="Avatar" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" />`;
+      } else {
+        avatarEl.textContent = '⬡';
+      }
+    } else {
+      avatarEl.textContent = rawAvatar || '⬡';
+    }
+  }
   
   // Update Workspace Hub Title
   const hubTitle = document.getElementById('workspace-hub-title');
   if (hubTitle) {
-    hubTitle.textContent = `⚡ ${profile.name} Workspace Hub`;
+    hubTitle.textContent = `⚡ ${profile.name || 'Student'} Workspace Hub`;
   }
   
   // Set in Settings page inputs
-  document.getElementById('settings-name').value = profile.name;
-  document.getElementById('settings-bio').value = profile.bio;
+  const settingsName = document.getElementById('settings-name');
+  const settingsBio = document.getElementById('settings-bio');
+  if (settingsName) settingsName.value = profile.name || '';
+  if (settingsBio) settingsBio.value = profile.bio || '';
   
   // Select matching avatar option in settings
   const avatarOpts = document.querySelectorAll('#settings-avatar-picker .avatar-opt');

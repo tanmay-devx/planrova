@@ -7,6 +7,8 @@
 import { getSyncStatus, syncPendingChanges } from '../../db/syncEngine.js';
 import { getStorageItem, setStorageItem } from '../../utils/storage.js';
 import { escapeHtml } from '../../utils/escapeHtml.js';
+import { auth } from '../../db/firebase.js';
+import { performLogout } from '../auth.js';
 
 export const CONFLICT_LOG_KEY = 'planrova_sync_conflicts';
 let syncListenersInitialized = false;
@@ -168,6 +170,10 @@ export function renderSyncStatusPill(container, status = {}) {
           <span style="font-weight: 600; color: var(--text-primary);">${isOnline ? 'Online 🌐' : 'Offline 🚫'}</span>
         </div>
         <div style="display: flex; justify-content: space-between;">
+          <span>Account:</span>
+          <span style="font-weight: 600; color: var(--text-primary); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(auth?.currentUser?.email || 'Local Only')}</span>
+        </div>
+        <div style="display: flex; justify-content: space-between;">
           <span>Last sync:</span>
           <span style="font-weight: 600; color: var(--text-primary);">${lastSyncStr}</span>
         </div>
@@ -177,17 +183,42 @@ export function renderSyncStatusPill(container, status = {}) {
         </div>
       </div>
 
-      <button id="sync-now-action-btn" class="btn-primary" style="
-        width: 100%;
-        padding: 7px;
-        border-radius: 6px;
-        font-size: 11px;
-        font-weight: 700;
-        cursor: pointer;
-        margin-bottom: 10px;
-      ">
-        ↻ Sync Now
-      </button>
+      ${status.lastError ? `
+        <div style="margin-bottom: 10px; padding: 8px 10px; border-radius: 6px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.25); color: #fca5a5; font-size: 11px; line-height: 1.4;">
+          <strong>Sync issue:</strong> ${escapeHtml(
+            /permission|insufficient/i.test(String(status.lastError))
+              ? 'Firestore denied access — deploy firestore.rules to Firebase (project planory-b8838).'
+              : String(status.lastError)
+          )}
+        </div>
+      ` : ''}
+
+      <div style="display: flex; gap: 6px; margin-bottom: 10px;">
+        <button id="sync-now-action-btn" class="btn-primary" style="
+          flex: 1;
+          padding: 7px;
+          border-radius: 6px;
+          font-size: 11px;
+          font-weight: 700;
+          cursor: pointer;
+        ">
+          ↻ Sync Now
+        </button>
+        ${auth?.currentUser ? `
+          <button id="sync-logout-btn" type="button" style="
+            padding: 7px 10px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+            color: #f87171;
+            background: rgba(248, 113, 113, 0.08);
+            border: 1px solid rgba(248, 113, 113, 0.25);
+          ">
+            Log Out
+          </button>
+        ` : ''}
+      </div>
 
       <div id="sync-conflict-audit-section" style="border-top: 1px solid var(--border-color); padding-top: 8px;">
         <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin-bottom: 4px;">Recent Conflict Audits</div>
@@ -226,6 +257,14 @@ export function renderSyncStatusPill(container, status = {}) {
     syncNowBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       syncPendingChanges();
+    });
+  }
+
+  const syncLogoutBtn = container.querySelector('#sync-logout-btn');
+  if (syncLogoutBtn) {
+    syncLogoutBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      performLogout();
     });
   }
 }

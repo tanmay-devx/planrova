@@ -5,12 +5,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFirestoreData } from '../hooks/useFirestoreData';
 import { COLORS, FONTS } from '../theme';
 import { AnimatedProgressBar, FadeInView } from '../components/Motion';
+import { WELLBEING_STORAGE_KEYS } from '../../../shared/domain/wellbeing/wellbeing.types';
+import { mergeWellbeingCheckIn } from '../../../shared/domain/migrations/cross-platform-keys';
 
 export default function WellbeingScreen() {
-  const [habits, setHabits] = useFirestoreData('user_habits', []);
+  const [habits, setHabits] = useFirestoreData(WELLBEING_STORAGE_KEYS.HABITS, []);
   const [hydration, setHydration] = useFirestoreData('hydration', { water: 0, target: 2000 });
-  const [hydrationLogs, setHydrationLogs] = useFirestoreData('hydration_logs', []);
-  const [routines, setRoutines] = useFirestoreData('wellbeing_routines', [
+  const [hydrationLogs, setHydrationLogs] = useFirestoreData(WELLBEING_STORAGE_KEYS.HYDRATION_LOGS, []);
+  const [routines, setRoutines] = useFirestoreData(WELLBEING_STORAGE_KEYS.ROUTINES, [
     {
       id: 'rtn_morning',
       title: 'Morning Routine',
@@ -20,20 +22,49 @@ export default function WellbeingScreen() {
       ]
     }
   ]);
-  const [checkIn, setCheckIn] = useFirestoreData('wellbeing_check_in_today', { energyLevel: 3, note: '' });
-  const [noteDraft, setNoteDraft] = useState(checkIn?.note || '');
+  const [checkIns, setCheckIns, checkInsLoading] = useFirestoreData(WELLBEING_STORAGE_KEYS.CHECK_INS, []);
+  const [legacyCheckIn, setLegacyCheckIn, legacyCheckInLoading] = useFirestoreData('wellbeing_check_in_today', null);
+
+  const todayStr = new Date().toLocaleDateString('en-CA');
+
+  // Migrate legacy single-object check-in into canonical wellbeing_check_ins array once hydrated
+  useEffect(() => {
+    if (checkInsLoading || legacyCheckInLoading || !legacyCheckIn) return;
+    const merged = mergeWellbeingCheckIn(checkIns, legacyCheckIn, todayStr);
+    if (merged.length !== (checkIns || []).length) {
+      setCheckIns(merged);
+    }
+    setLegacyCheckIn(null);
+  }, [checkInsLoading, legacyCheckInLoading, legacyCheckIn, todayStr]);
+
+  const checkIn = (Array.isArray(checkIns) ? checkIns.find(c => c && c.dateKey === todayStr) : null) || { dateKey: todayStr, energyLevel: 3, personalNote: '', note: '' };
+  const setCheckIn = (nextObj) => {
+    const updated = {
+      id: checkIn.id || `ci_${todayStr}`,
+      dateKey: todayStr,
+      energyLevel: nextObj.energyLevel ?? checkIn.energyLevel ?? 3,
+      moodLabel: nextObj.moodLabel || checkIn.moodLabel || 'neutral',
+      personalNote: nextObj.note ?? nextObj.personalNote ?? '',
+      note: nextObj.note ?? nextObj.personalNote ?? ''
+    };
+    const list = Array.isArray(checkIns) ? [...checkIns] : [];
+    const idx = list.findIndex(c => c && c.dateKey === todayStr);
+    if (idx >= 0) list[idx] = updated;
+    else list.unshift(updated);
+    setCheckIns(list);
+  };
+
+  const [noteDraft, setNoteDraft] = useState(checkIn?.personalNote || checkIn?.note || '');
 
   useEffect(() => {
-    setNoteDraft(checkIn?.note || '');
-  }, [checkIn?.note]);
+    setNoteDraft(checkIn?.personalNote || checkIn?.note || '');
+  }, [checkIn?.personalNote, checkIn?.note]);
 
   const commitNoteDraft = () => {
-    if (noteDraft !== (checkIn?.note || '')) {
+    if (noteDraft !== (checkIn?.personalNote || checkIn?.note || '')) {
       setCheckIn({ ...checkIn, note: noteDraft });
     }
   };
-
-  const todayStr = new Date().toLocaleDateString('en-CA');
 
   const toggleHabit = (habitId) => {
     const updated = habits.map(h => {

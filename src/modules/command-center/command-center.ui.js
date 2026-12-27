@@ -10,6 +10,7 @@ import { ACADEMIC_STORAGE_KEYS } from '../../../shared/domain/academic/academic.
 import { addXP, logDailyActivity } from '../gamification.js';
 import { escapeHtml } from '../../utils/escapeHtml.js';
 import { calculateHabitStreaks } from '../../../shared/domain/index.js';
+import { formatCurrency } from '../../../shared/domain/finance/currency.js';
 
 function markHabitDoneCanonical(habitId, todayStr) {
   const habitsList = getStorageItem('user_habits', []);
@@ -385,7 +386,7 @@ export function renderCommandCenter() {
                 <div style="font-size: 11px; color: var(--text-secondary);">Today's recorded outflows</div>
               </div>
               <div style="font-size: 14px; font-weight: 800; color: ${todaySpend > 0 ? '#f59e0b' : 'var(--text-secondary)'};">
-                ₹${todaySpend.toFixed(2)}
+                ${formatCurrency(todaySpend, { currency: 'INR' })}
               </div>
             </div>
 
